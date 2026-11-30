@@ -86,7 +86,7 @@ export default function AbaTelhasCustos({
   };
 
   // Cálculo dos custos por modelo em tempo real
-  const tabelaCustos = calcularCustosModelosTelha(formParams);
+  const { modelos: tabelaCustos } = calcularCustosModelosTelha(formParams);
 
   // Cálculo de Real vs Teórico de Insumos
   const realVsTeorico = calcularRealVsTeoricoTelhas({
