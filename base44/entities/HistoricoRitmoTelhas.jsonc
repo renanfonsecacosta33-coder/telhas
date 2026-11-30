@@ -1,0 +1,115 @@
+{
+  "type": "object",
+  "name": "HistoricoRitmoTelhas",
+  "properties": {
+    "gerado_em": {
+      "type": "string",
+      "description": "Timestamp ISO de quando o hist\u00f3rico foi recalculado (workflow di\u00e1rio das 05h)"
+    },
+    "janela_dias": {
+      "type": "number",
+      "description": "Janela de dias lida do hist\u00f3rico de OPs finalizadas",
+      "default": 45
+    },
+    "pedidos_lidos": {
+      "type": "number",
+      "description": "Quantidade de OPs finalizadas lidas no rec\u00e1lculo"
+    },
+    "dias_json": {
+      "type": "string",
+      "description": "JSON com os dias agregados [{data, unidade, metros, metros_colagem, maquinas: {maquina: metros}}]"
+    }
+  },
+  "required": [
+    "gerado_em",
+    "dias_json"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "super_admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "gestor"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "super_admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "gestor"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "operador"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "vendedor"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "super_admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "gestor"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "super_admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "gestor"
+          }
+        }
+      ]
+    }
+  }
+}

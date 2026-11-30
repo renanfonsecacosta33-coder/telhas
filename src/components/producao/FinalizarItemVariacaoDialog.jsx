@@ -15,6 +15,7 @@ import { AlertCircle, Camera, CheckCircle2, Eye, Loader2, Ruler, Trash2 } from "
 import { base44 } from "@/api/base44Client";
 import { toast } from "sonner";
 import { comprimirImagemParaUpload, criarPreviewLocalInstantaneo } from "@/lib/compressImage";
+import { enviarFotoProducao } from "@/lib/fotoUpload";
 
 export default function FinalizarItemVariacaoDialog({
   open,
@@ -67,9 +68,7 @@ export default function FinalizarItemVariacaoDialog({
 
     uploadPromiseRef.current = (async () => {
       try {
-        const fileOtimizado = await comprimirImagemParaUpload(file);
-        const res = await base44.integrations.Core.UploadFile({ file: fileOtimizado });
-        const linkFinal = res?.file_url;
+        const linkFinal = await enviarFotoProducao(file);
         if (!linkFinal) {
           throw new Error("Servidor não retornou link permanente.");
         }

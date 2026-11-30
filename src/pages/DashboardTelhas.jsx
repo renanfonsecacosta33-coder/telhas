@@ -24,6 +24,7 @@ import HistoricoBobinasTelhas from "@/components/telhas/HistoricoBobinasTelhas";
 import KpiDetailSidebarTelhas from "@/components/telhas/KpiDetailSidebarTelhas";
 import MetrosAColarCard from "@/components/telhas/MetrosAColarCard";
 import MetrosTelhaProducaoCard from "@/components/telhas/MetrosTelhaProducaoCard";
+import ProjecaoTempoTelhasCard from "@/components/telhas/ProjecaoTempoTelhasCard";
 import AjustarMetragensModal from "@/components/telhas/AjustarMetragensModal";
 import { calcularMetrosPedido, calcularKgPedido } from "@/lib/metrosHelper";
 import { calcularCustoOrdem } from "@/lib/custoPedidoHelper";
@@ -664,6 +665,14 @@ export default function DashboardTelhas() {
             pedidos={pedidosFiltrados}
             pedidosOdoo={odooFiltrados}
             bobinas={bobinas}
+          />
+
+          {/* Projeção de tempo: ritmo real medido e data prevista para zerar perfilagem e colagem */}
+          <ProjecaoTempoTelhasCard
+            pedidos={pedidosFiltrados}
+            pedidosOdoo={odooFiltrados}
+            bobinas={bobinas}
+            unidade={filialAtiva}
           />
 
           {/* 1. KPIS PRINCIPAIS (HERO GRID) */}

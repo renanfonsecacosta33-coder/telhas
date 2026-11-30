@@ -14,6 +14,7 @@ import { useTolerancias } from "@/hooks/useTolerancias";
 import { validarBobina } from "@/lib/bobinaValidation";
 import BloqueioBobinaDialog from "@/components/bobinas/BloqueioBobinaDialog";
 import { comprimirImagemParaUpload, criarPreviewLocalInstantaneo } from "@/lib/compressImage";
+import { enviarFotoProducao } from "@/lib/fotoUpload";
 
 const ETAPA_CORES = [
   { border: "border-l-red-500", bg: "bg-red-50/40", badge: "bg-red-500", text: "text-red-700", label: "Etapa 1" },
@@ -128,8 +129,7 @@ export default function RetrabalhoDialog({ open, onClose, ordemOrigem, onCreate 
     }
     setUploading(true);
     try {
-      const fileOtimizado = await comprimirImagemParaUpload(file, 1280, 0.72);
-      const { file_url } = await base44.integrations.Core.UploadFile({ file: fileOtimizado });
+      const file_url = await enviarFotoProducao(file, { maxDim: 1280, qualidade: 0.72 });
       if (slot === 1) setFoto1(file_url);
       else setFoto2(file_url);
     } catch (err) {

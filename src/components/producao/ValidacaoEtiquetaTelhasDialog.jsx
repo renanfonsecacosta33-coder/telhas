@@ -10,6 +10,7 @@ import { useTolerancias } from "@/hooks/useTolerancias";
 import { validarBobina } from "@/lib/bobinaValidation";
 import { useRegrasProducao } from "@/lib/regrasProducao";
 import { comprimirImagemParaUpload, criarPreviewLocalInstantaneo } from "@/lib/compressImage";
+import { enviarFotoProducao } from "@/lib/fotoUpload";
 
 export default function ValidacaoEtiquetaTelhasDialog({ open, onClose, pedido, onAprovado }) {
   const regras = useRegrasProducao();
@@ -74,8 +75,7 @@ export default function ValidacaoEtiquetaTelhasDialog({ open, onClose, pedido, o
     setUploading(true);
     setResultado(null);
     try {
-      const fileOtimizado = await comprimirImagemParaUpload(file, 1280, 0.72);
-      const { file_url } = await base44.integrations.Core.UploadFile({ file: fileOtimizado });
+      const file_url = await enviarFotoProducao(file, { maxDim: 1280, qualidade: 0.72 });
       setFotoUrl(file_url);
       setUploading(false);
       await validarEtiqueta(file_url);
