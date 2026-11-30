@@ -54,24 +54,40 @@ export default function AbaSaudeFabrica({
   });
 
   // 1. Manutenções & Ferramentas
-  const listaManutencoesAvaliadas = avaliarManutencoesEFerramentas(manutencoes);
+  const avaliacaoManut = avaliarManutencoesEFerramentas(manutencoes);
+  const listaManutencoesAvaliadas = Array.isArray(avaliacaoManut)
+    ? avaliacaoManut
+    : Array.isArray(avaliacaoManut?.itens)
+    ? avaliacaoManut.itens
+    : [];
 
   // 2. Rastreamento de Bobinas Abertas
-  const bobinasAbertas = rastrearBobinasAbertas({ bobinas });
+  const resultadoBobinas = rastrearBobinasAbertas({ bobinas });
+  const bobinasAbertas = Array.isArray(resultadoBobinas)
+    ? resultadoBobinas
+    : Array.isArray(resultadoBobinas?.bobinas)
+    ? resultadoBobinas.bobinas
+    : [];
 
   // 3. Produtividade vs Horas Extras
-  const heProdutividade = calcularProdutividadeVsHorasExtras({
-    horasExtras,
-    pedidosTelhas,
-    ordensCD,
-  });
+  const heProdutividade =
+    calcularProdutividadeVsHorasExtras({
+      horasExtras,
+      pedidosTelhas,
+      ordensCD,
+    }) || {};
 
   // 4. Autonomia de Insumos Críticos
-  const autonomiaInsumos = calcularAutonomiaInsumos({
+  const resultadoAutonomia = calcularAutonomiaInsumos({
     isopores,
     colas,
     pedidosTelhas,
   });
+  const listaAutonomia = Array.isArray(resultadoAutonomia)
+    ? resultadoAutonomia
+    : Array.isArray(resultadoAutonomia?.itens)
+    ? resultadoAutonomia.itens
+    : [];
 
   const handleCadastrarManutencao = async (e) => {
     e.preventDefault();
@@ -444,43 +460,54 @@ export default function AbaSaudeFabrica({
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-4 space-y-3">
-            {autonomiaInsumos.itens.map((insumo, idx) => (
-              <div key={idx} className="p-3 bg-muted/40 rounded-xl space-y-2">
-                <div className="flex justify-between items-center text-xs">
-                  <span className="font-semibold">{insumo.nome}</span>
-                  <Badge
-                    variant="outline"
-                    className={`font-mono text-[11px] ${
-                      insumo.diasAutonomia <= 3
-                        ? "border-red-500/40 text-red-400"
-                        : insumo.diasAutonomia <= 7
-                        ? "border-amber-500/40 text-amber-400"
-                        : "border-emerald-500/40 text-emerald-400"
-                    }`}
-                  >
-                    {insumo.diasAutonomia} dias de estoque
-                  </Badge>
-                </div>
-
-                <div className="flex justify-between text-[11px] text-muted-foreground">
-                  <span>
-                    Saldo: <strong className="text-foreground">{insumo.saldo}</strong>
-                  </span>
-                  <span>Consumo médio: {insumo.consumoDiario}/dia</span>
-                </div>
-
-                <Progress
-                  value={Math.min(100, (insumo.diasAutonomia / 15) * 100)}
-                  className={`h-1.5 bg-muted ${
-                    insumo.diasAutonomia <= 3
-                      ? "[&>div]:bg-red-500"
-                      : insumo.diasAutonomia <= 7
-                      ? "[&>div]:bg-amber-500"
-                      : "[&>div]:bg-emerald-500"
-                  }`}
-                />
+            {listaAutonomia.length === 0 ? (
+              <div className="p-4 text-center text-xs text-muted-foreground">
+                Dados de autonomia em cálculo ou insumos suficientes em estoque.
               </div>
-            ))}
+            ) : (
+              listaAutonomia.map((insumo, idx) => (
+                <div key={idx} className="p-3 bg-muted/40 rounded-xl space-y-2">
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="font-semibold">{insumo.insumo || insumo.nome}</span>
+                    <Badge
+                      variant="outline"
+                      className={`font-mono text-[11px] ${
+                        (insumo.diasAutonomia || 0) <= 3
+                          ? "border-red-500/40 text-red-400"
+                          : (insumo.diasAutonomia || 0) <= 7
+                          ? "border-amber-500/40 text-amber-400"
+                          : "border-emerald-500/40 text-emerald-400"
+                      }`}
+                    >
+                      {insumo.diasAutonomia ?? "—"} dias de estoque
+                    </Badge>
+                  </div>
+
+                  <div className="flex justify-between text-[11px] text-muted-foreground">
+                    <span>
+                      Saldo:{" "}
+                      <strong className="text-foreground">
+                        {insumo.estoqueReal ?? insumo.saldo ?? 0} {insumo.unidadeMedida || ""}
+                      </strong>
+                    </span>
+                    <span>
+                      Consumo médio: {insumo.consumoMedioDiario ?? insumo.consumoDiario ?? 0}/dia
+                    </span>
+                  </div>
+
+                  <Progress
+                    value={Math.min(100, ((insumo.diasAutonomia || 0) / 15) * 100)}
+                    className={`h-1.5 bg-muted ${
+                      (insumo.diasAutonomia || 0) <= 3
+                        ? "[&>div]:bg-red-500"
+                        : (insumo.diasAutonomia || 0) <= 7
+                        ? "[&>div]:bg-amber-500"
+                        : "[&>div]:bg-emerald-500"
+                    }`}
+                  />
+                </div>
+              ))
+            )}
           </CardContent>
         </Card>
       </div>

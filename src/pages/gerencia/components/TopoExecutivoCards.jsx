@@ -16,6 +16,7 @@ import {
 
 export default function TopoExecutivoCards({ topoData, alertas = [] }) {
   if (!topoData) return null;
+  const listaAlertas = Array.isArray(alertas) ? alertas : [];
 
   const {
     producaoTelhas = { metrosHoje: 0, metaHoje: 2500, percentualMeta: 0 },
@@ -47,26 +48,26 @@ export default function TopoExecutivoCards({ topoData, alertas = [] }) {
   return (
     <div className="space-y-4">
       {/* Barra de Alertas Críticos (se houver) */}
-      {alertas.length > 0 && (
+      {listaAlertas.length > 0 && (
         <div className="p-3 bg-red-950/40 border border-red-600/40 rounded-xl flex items-center justify-between gap-3 text-red-200">
           <div className="flex items-center gap-2.5 overflow-hidden">
             <AlertOctagon className="w-5 h-5 text-red-400 shrink-0 animate-pulse" />
             <div className="text-xs sm:text-sm font-semibold truncate">
               <span className="font-bold text-red-300">Atenção Gerencial: </span>
-              {alertas.slice(0, 2).map((a, i) => (
+              {listaAlertas.slice(0, 2).map((a, i) => (
                 <span key={i} className="mr-3">
                   • {typeof a === "string" ? a : a.mensagem || a.titulo}
                 </span>
               ))}
-              {alertas.length > 2 && (
+              {listaAlertas.length > 2 && (
                 <span className="text-xs text-red-400 font-normal">
-                  (+{alertas.length - 2} alertas)
+                  (+{listaAlertas.length - 2} alertas)
                 </span>
               )}
             </div>
           </div>
           <Badge variant="outline" className="border-red-500 text-red-300 text-xs shrink-0">
-            {alertas.length} Críticos
+            {listaAlertas.length} Críticos
           </Badge>
         </div>
       )}

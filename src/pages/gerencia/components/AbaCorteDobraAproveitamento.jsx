@@ -65,6 +65,12 @@ export default function AbaCorteDobraAproveitamento({
     custoKg: custoKgAco,
   });
 
+  const listaRanking = Array.isArray(rankingRetrabalho?.ranking)
+    ? rankingRetrabalho.ranking
+    : Array.isArray(rankingRetrabalho?.itens)
+    ? rankingRetrabalho.itens
+    : [];
+
   const handleSalvarSegregacao = async (e) => {
     e.preventDefault();
     if (!formSegregacao.peso_kg || parseFloat(formSegregacao.peso_kg) <= 0) {
@@ -444,13 +450,13 @@ export default function AbaCorteDobraAproveitamento({
           </CardDescription>
         </CardHeader>
         <CardContent className="pt-4 space-y-4">
-          {rankingRetrabalho.itens.length === 0 ? (
+          {listaRanking.length === 0 ? (
             <div className="p-6 text-center text-xs text-muted-foreground">
               ✓ Nenhuma não conformidade ou retrabalho apontado no período. Processos estáveis.
             </div>
           ) : (
             <div className="space-y-3">
-              {rankingRetrabalho.itens.map((motivo, idx) => (
+              {listaRanking.map((motivo, idx) => (
                 <div key={idx} className="p-3 bg-muted/40 rounded-xl space-y-2">
                   <div className="flex justify-between items-center text-xs">
                     <span className="font-bold flex items-center gap-2">
@@ -460,7 +466,7 @@ export default function AbaCorteDobraAproveitamento({
                       {motivo.motivo}
                     </span>
                     <span className="font-mono font-bold text-red-400">
-                      R$ {Number(motivo.custoPerda || 0).toLocaleString("pt-BR", {
+                      R$ {Number(motivo.prejuizoTotalR || motivo.custoPerda || 0).toLocaleString("pt-BR", {
                         maximumFractionDigits: 0,
                       })}
                     </span>
@@ -468,13 +474,13 @@ export default function AbaCorteDobraAproveitamento({
 
                   <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                     <span>
-                      {motivo.qtdOcorrencias} apontamentos ({Number(motivo.pesoKgTotal || 0).toFixed(0)} kg)
+                      {motivo.ocorrencias || motivo.qtdOcorrencias || 0} apontamentos ({Number(motivo.kgTotal || motivo.pesoKgTotal || 0).toFixed(0)} kg)
                     </span>
-                    <span>{Number(motivo.percentualCusto || 0).toFixed(1)}% das perdas</span>
+                    <span>{Number(motivo.percentualTotal || motivo.percentualCusto || 0).toFixed(1)}% das perdas</span>
                   </div>
 
                   <Progress
-                    value={Number(motivo.percentualCusto || 0)}
+                    value={Number(motivo.percentualTotal || motivo.percentualCusto || 0)}
                     className="h-1.5 bg-muted [&>div]:bg-red-500"
                   />
                 </div>

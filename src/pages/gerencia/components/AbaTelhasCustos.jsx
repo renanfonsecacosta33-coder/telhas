@@ -41,6 +41,9 @@ export default function AbaTelhasCustos({
   onRegistrarRefugo,
   isSalvando = false,
 }) {
+  const listaRefugos = Array.isArray(refugosTelha) ? refugosTelha : [];
+  const listaPedidos = Array.isArray(pedidosTelhas) ? pedidosTelhas : [];
+  const listaBobinas = Array.isArray(bobinasTelhas) ? bobinasTelhas : [];
   // Estado local para os parâmetros editáveis pelo gerente
   const [formParams, setFormParams] = useState({
     custo_bobina_kg: parametros?.custo_bobina_kg ?? DEFAULT_TELHAS_COST_PARAMS.custo_bobina_kg ?? 8.2,
@@ -546,7 +549,7 @@ export default function AbaTelhasCustos({
             <div className="text-xs text-muted-foreground flex items-center gap-1.5 pt-1">
               <Info className="w-4 h-4 text-blue-400 shrink-0" />
               <span>
-                {refugosTelha.length} ocorrências registradas no período. Aço descartado é enviado
+                {listaRefugos.length} ocorrências registradas no período. Aço descartado é enviado
                 para caçamba de Galvalume.
               </span>
             </div>

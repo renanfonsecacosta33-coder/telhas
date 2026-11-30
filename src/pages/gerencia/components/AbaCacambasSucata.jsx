@@ -40,6 +40,9 @@ export default function AbaCacambasSucata({
   onRegistrarTicket,
   onRegistrarDeposito,
 }) {
+  const listaCacambas = Array.isArray(cacambas) ? cacambas : [];
+  const listaMovimentacoes = Array.isArray(movimentacoesSucata) ? movimentacoesSucata : [];
+
   const [modalNovaCacamba, setModalNovaCacamba] = useState(false);
   const [formCacamba, setFormCacamba] = useState({
     identificacao: "Caçamba 04",
@@ -50,7 +53,7 @@ export default function AbaCacambasSucata({
 
   const [modalTicketAberto, setModalTicketAberto] = useState(false);
   const [ticketForm, setTicketForm] = useState({
-    cacamba_id: cacambas[0]?.id || "",
+    cacamba_id: listaCacambas[0]?.id || "",
     numero_ticket: "",
     empresa_coleta: "Recicladora Paranaense",
     peso_bruto_kg: "",
@@ -60,8 +63,8 @@ export default function AbaCacambasSucata({
 
   // Resumo de caçambas e receita
   const resumoGeral = resumirCacambasESucata({
-    cacambas,
-    movimentacoes: movimentacoesSucata,
+    cacambas: listaCacambas,
+    movimentacoes: listaMovimentacoes,
   });
 
   const handleCadastrarCacamba = async (e) => {
@@ -140,7 +143,7 @@ export default function AbaCacambasSucata({
 
   // Cálculo prévio de divergência no modal de ticket
   const pesoEstimadoSelecionado =
-    cacambas.find((c) => c.id === ticketForm.cacamba_id)?.peso_estimado_kg || 0;
+    listaCacambas.find((c) => c.id === ticketForm.cacamba_id)?.peso_estimado_kg || 0;
   const pesoLiquidoSimulado = Math.max(
     0,
     (parseFloat(ticketForm.peso_bruto_kg) || 0) - (parseFloat(ticketForm.tara_kg) || 0)
@@ -202,10 +205,10 @@ export default function AbaCacambasSucata({
                 Caçambas no Pátio
               </span>
               <span className="text-2xl font-black text-foreground font-mono">
-                {cacambas.length} ativas
+                {listaCacambas.length} ativas
               </span>
               <span className="text-[11px] text-amber-400 font-medium block">
-                {cacambas.filter((c) => (c.lotacao_pct || 0) >= 80).length} exigem troca imediata
+                {listaCacambas.filter((c) => (c.lotacao_pct || 0) >= 80).length} exigem troca imediata
               </span>
             </div>
             <Dialog open={modalTicketAberto} onOpenChange={setModalTicketAberto}>
@@ -233,7 +236,7 @@ export default function AbaCacambasSucata({
                         }
                         className="w-full text-xs p-2 rounded-lg border border-border bg-background"
                       >
-                        {cacambas.map((c) => (
+                        {listaCacambas.map((c) => (
                           <option key={c.id} value={c.id}>
                             {c.identificacao || c.tipo_material} (Estimado: {c.peso_estimado_kg || 0}{" "}
                             kg)
@@ -475,7 +478,7 @@ export default function AbaCacambasSucata({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {cacambas.map((cacamba) => {
+          {listaCacambas.map((cacamba) => {
             const lotacao = calcularLotacaoCacamba(cacamba);
             const isQuaseCheia = lotacao.percentualLotacao >= 80;
             const isCheia = lotacao.percentualLotacao >= 95;
@@ -587,7 +590,7 @@ export default function AbaCacambasSucata({
           </CardDescription>
         </CardHeader>
         <CardContent className="p-0 overflow-x-auto">
-          {movimentacoesSucata.length === 0 ? (
+          {listaMovimentacoes.length === 0 ? (
             <div className="p-6 text-center text-xs text-muted-foreground">
               Nenhuma movimentação de sucata registrada no período selecionado.
             </div>
@@ -606,7 +609,7 @@ export default function AbaCacambasSucata({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {movimentacoesSucata.slice(0, 8).map((mov, idx) => (
+                {listaMovimentacoes.slice(0, 8).map((mov, idx) => (
                   <TableRow key={mov.id || idx} className="hover:bg-muted/30">
                     <TableCell className="text-xs text-muted-foreground font-mono">
                       {mov.data ? new Date(mov.data).toLocaleDateString("pt-BR") : "—"}
