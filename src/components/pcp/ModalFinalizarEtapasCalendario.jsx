@@ -478,19 +478,30 @@ export default function ModalFinalizarEtapasCalendario({
               const numPedAlvo = targetPed.numero_pedido || pedido.numero_pedido;
               const numPedAlvoLimpo = String(numPedAlvo || "").replace(/^#/, "").trim();
 
-              // A OP pode estar gravada com ou sem "#" no número do pedido: procurar as
-              // duas formas e também o vínculo direto da OF. Se a OP não for encontrada,
-              // o PCP anunciava a próxima máquina com a peça parada na máquina anterior.
-              let opsTelhas = numPedAlvoLimpo
-                ? await base44.entities.Pedido.filter({
-                    numero_pedido: { $in: [numPedAlvoLimpo, `#${numPedAlvoLimpo}`] }
-                  }).catch(() => [])
-                : [];
-              if ((!opsTelhas || opsTelhas.length === 0) && targetId) {
-                opsTelhas = await base44.entities.Pedido.filter({ pedido_odoo_id: targetId }).catch(() => []);
+              // 1º: a OP exata gravada no item (id direto, sem depender de busca por número)
+              let opsTelhas = [];
+              const idsItens = getItens(targetPed)
+                .map((it) => it.op_agrupada_id || it.op_id)
+                .filter(Boolean);
+              for (const opId of idsItens) {
+                const op = await base44.entities.Pedido.get(opId).catch(() => null);
+                if (op && !opsTelhas.some((o) => o.id === op.id)) opsTelhas.push(op);
               }
 
-              for (const op of (opsTelhas || [])) {
+              // 2º: busca pelo número do pedido (com e sem "#") e pelo vínculo da OF
+              if (opsTelhas.length === 0 && numPedAlvoLimpo) {
+                const porNumero = await base44.entities.Pedido.filter({
+                  numero_pedido: { $in: [numPedAlvoLimpo, `#${numPedAlvoLimpo}`] }
+                }).catch(() => []);
+                if (Array.isArray(porNumero)) opsTelhas = porNumero;
+              }
+              if (opsTelhas.length === 0 && targetId) {
+                const porVinculo = await base44.entities.Pedido.filter({ pedido_odoo_id: targetId }).catch(() => []);
+                if (Array.isArray(porVinculo)) opsTelhas = porVinculo;
+              }
+
+              let opsMovidas = 0;
+              for (const op of opsTelhas) {
                 // Nunca reabre OP já finalizada ou cancelada (evita itens voltando para a fila)
                 if (op.status === "finalizado" || op.status === "cancelado") continue;
                 try {
@@ -509,12 +520,17 @@ export default function ModalFinalizarEtapasCalendario({
                       status: "pendente"
                     });
                   }
+                  opsMovidas++;
                 } catch (e) {
                   // Uma OP que não pôde ser movida não pode interromper as demais:
                   // sem isso o PCP já indicava a próxima máquina com a peça parada.
                   console.warn("Falha ao mover OP de telhas para a próxima máquina:", e);
                   toast.error(`A OP #${op.numero_pedido || ""} não foi movida para ${maquinaDestino}. Reenvie a etapa.`);
                 }
+              }
+
+              if (opsMovidas === 0) {
+                toast.error(`Nenhuma OP de telhas foi localizada para avançar para ${maquinaDestino}. Avise o PCP.`);
               }
             }
           }
