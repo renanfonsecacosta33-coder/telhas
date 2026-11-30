@@ -128,27 +128,27 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 flex-1">
             <MetricaRitmo
-              titulo="Perfilagem"
+              titulo="Tirados / dia"
               valor={fmtDec(ritmo.metrosPorDiaUtil)}
               unidade="m/dia útil"
               cor="bg-blue-50 text-blue-800 border-blue-200"
             />
             <MetricaRitmo
-              titulo="Colagem"
+              titulo="Colados / dia"
               valor={fmtDec(ritmo.colagemPorDiaUtil)}
               unidade="m/dia útil"
               cor="bg-rose-50 text-rose-800 border-rose-200"
             />
             <MetricaRitmo
-              titulo="Produção"
-              valor={fmtDec(ritmo.opsPorDiaUtil)}
-              unidade="OPs/dia"
+              titulo="Tirados no período"
+              valor={fmt(ritmo.metros)}
+              unidade="m"
               cor="bg-slate-50 text-slate-700 border-slate-200"
             />
             <MetricaRitmo
-              titulo="Velocidade"
-              valor={fmtDec(ritmo.metrosPorHora)}
-              unidade="m/h"
+              titulo="Colados no período"
+              valor={fmt(ritmo.metrosColagem)}
+              unidade="m"
               cor="bg-emerald-50 text-emerald-800 border-emerald-200"
             />
           </div>
@@ -202,11 +202,10 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
             tom="blue"
             metros={resumoProducao.total}
             ritmoDia={ritmo.metrosPorDiaUtil}
-            opsDia={ritmo.opsPorDiaUtil}
             dias={projecao.diasPerfilagem}
             data={projecao.dataPerfilagem}
             extra={`${resumoProducao.porModelo.length} modelos`}
-            detalhe={`Base: ${fmt(ritmo.metros)} m em ${fmt(ritmo.ops)} OPs finalizadas nos últimos ${ritmo.janelaDias} dias (${ritmo.diasUteis} dias úteis)`}
+            detalhe={`Base: ${fmt(ritmo.metros)} m tirados em ${ritmo.diasUteis} dias úteis (últimos ${ritmo.janelaDias} dias)`}
           />
           <ProjecaoTrilha
             titulo="Colagem (falta colar)"
@@ -214,13 +213,12 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
             tom="rose"
             metros={resumoColagem.total}
             ritmoDia={projecao.ritmoColagem}
-            opsDia={ritmo.opsColagemPorDia}
             dias={projecao.diasColagem}
             data={projecao.dataColagem}
             extra={`${fmt(resumoColagem.prontos)} m já perfilados`}
             detalhe={
               projecao.modoColagem === "capacidade"
-                ? `${fmt(projecao.metrosColagemPendente)} m dependem de perfilagem · projetado pela capacidade (${fmt(ritmo.capacidadeColagem)} m/dia nos melhores dias), pois a saída atual de ${fmt(ritmo.colagemPorDiaUtil)} m/dia reflete falta de material perfilado`
+                ? `${fmt(projecao.metrosColagemPendente)} m dependem de perfilagem · projetado pelos melhores dias de colagem (${fmt(ritmo.capacidadeColagem)} m/dia), pois a saída atual de ${fmt(ritmo.colagemPorDiaUtil)} m/dia reflete falta de material perfilado`
                 : `${fmt(projecao.metrosColagemPendente)} m dependem de perfilagem antes de colar`
             }
           />
@@ -247,11 +245,11 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
         )}
 
         <p className="text-[10px] text-slate-400 font-medium">
-          Dias úteis = segunda a sábado, sem feriados nacionais. Ritmo calculado sobre OPs realmente finalizadas
-          {ritmoGlobal ? " de todas as filiais (histórico desta filial ainda é curto)" : ""}
-          {ritmo.horasColagem < 1 ? " · o tempo de colagem não é apontado nas OPs, por isso a projeção de colagem usa metros/dia" : ""}
+          Base: metros tirados e metros colados por dia útil (segunda a sábado, sem feriados nacionais). Nenhum tempo de
+          máquina é usado no cálculo
+          {ritmoGlobal ? " · ritmo de todas as filiais (histórico desta filial ainda é curto)" : ""}
           {ritmo.diasComRegistro < ritmo.diasUteis * 0.5
-            ? ` · atenção: só ${ritmo.diasComRegistro} de ${ritmo.diasUteis} dias úteis tiveram finalização registrada`
+            ? ` · atenção: só ${ritmo.diasComRegistro} de ${ritmo.diasUteis} dias úteis tiveram apontamento`
             : ""}
           .
         </p>

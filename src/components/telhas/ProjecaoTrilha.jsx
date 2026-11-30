@@ -28,7 +28,6 @@ export default function ProjecaoTrilha({
   tom = "blue",
   metros = 0,
   ritmoDia = 0,
-  opsDia = 0,
   dias = null,
   data = null,
   extra = "",
@@ -67,8 +66,6 @@ export default function ProjecaoTrilha({
 
       <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-semibold text-slate-600">
         <span>{fmtDec(ritmoDia)} m/dia útil</span>
-        <span className="text-slate-300">•</span>
-        <span>{fmtDec(opsDia)} OPs/dia</span>
         {extra && (
           <>
             <span className="text-slate-300">•</span>

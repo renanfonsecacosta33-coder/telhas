@@ -82,8 +82,6 @@ export function calcularRitmo(pedidosFinalizados = [], opcoes = {}) {
   let ops = 0;
   let metrosColagem = 0;
   let opsColagem = 0;
-  let horasPerfilagem = 0;
-  let horasColagem = 0;
   const metrosPorData = {};
   const colagemPorData = {};
 
@@ -98,8 +96,6 @@ export function calcularRitmo(pedidosFinalizados = [], opcoes = {}) {
       opsColagem += 1;
       colagemPorData[data] = (colagemPorData[data] || 0) + m;
     }
-    horasPerfilagem += (Number(p.tempo_producao_seg) || 0) / 3600;
-    horasColagem += (Number(p.tempo_colagem_seg) || 0) / 3600;
   }
 
   const diasUteis = Math.max(1, contarDiasUteis(inicioISO, hoje));
@@ -121,9 +117,6 @@ export function calcularRitmo(pedidosFinalizados = [], opcoes = {}) {
     opsColagem,
     colagemPorDiaUtil: metrosColagem / diasUteis,
     opsColagemPorDia: opsColagem / diasUteis,
-    metrosPorHora: horasPerfilagem > 0 ? metros / horasPerfilagem : 0,
-    horasPerfilagem,
-    horasColagem,
     ritmo7: metros7 / dias7.length,
     diasComColagem: Object.keys(colagemPorData).length,
     // Capacidade = média dos melhores 20% dos dias com produção daquela etapa.
