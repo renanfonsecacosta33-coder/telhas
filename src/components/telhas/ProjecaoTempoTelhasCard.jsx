@@ -5,7 +5,15 @@ import { base44 } from "@/api/base44Client";
 import { hojeLocalISO } from "@/lib/dataLocal";
 import { resumirTelhasAProduzir } from "@/lib/telhaProducaoResumoHelper";
 import { resumirColagem } from "@/lib/colagemResumoHelper";
-import { calcularRitmo, projetarConclusao, projetarFilaPorMaquina, dataDeISO, isoDeData, HORAS_POR_DIA_UTIL } from "@/lib/projecaoTelhas";
+import {
+  agregarDias,
+  calcularRitmoDeDias,
+  projetarConclusao,
+  projetarFilaPorMaquina,
+  dataDeISO,
+  isoDeData,
+  HORAS_POR_DIA_UTIL,
+} from "@/lib/projecaoTelhas";
 import ProjecaoTrilha from "./ProjecaoTrilha";
 
 const fmt = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
@@ -14,6 +22,11 @@ const dataBR = (iso) => {
   if (!iso) return "—";
   const [ano, mes, dia] = String(iso).slice(0, 10).split("-");
   return `${dia}/${mes}/${ano}`;
+};
+const horaBR = (iso) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, "0")}h${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
 function MetricaRitmo({ titulo, valor, unidade, cor }) {
@@ -29,35 +42,68 @@ function MetricaRitmo({ titulo, valor, unidade, cor }) {
 
 export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = [], bobinas = [], unidade = "" }) {
   const [historico, setHistorico] = useState(null);
+  const [snapshot, setSnapshot] = useState(null);
 
+  // Histórico recalculado todo dia às 05h; se ainda não existir, lê as OPs ao vivo.
   useEffect(() => {
     let ativo = true;
-    const corte = isoDeData(new Date(dataDeISO(hojeLocalISO()).getTime() - 45 * 86400000));
-    base44.entities.Pedido
-      .filter(
-        { status: "finalizado", data_finalizacao: { $gte: corte } },
-        { limit: 1000, sort: "-data_finalizacao" }
-      )
+    const carregarAoVivo = () => {
+      const corte = isoDeData(new Date(dataDeISO(hojeLocalISO()).getTime() - 45 * 86400000));
+      base44.entities.Pedido
+        .filter(
+          { status: "finalizado", data_finalizacao: { $gte: corte } },
+          { limit: 1000, sort: "-data_finalizacao" }
+        )
+        .then((pagina) => {
+          if (ativo) setHistorico(Array.isArray(pagina) ? pagina : pagina?.items || []);
+        })
+        .catch(() => {
+          if (ativo) setHistorico([]);
+        });
+    };
+
+    base44.entities.HistoricoRitmoTelhas
+      .list("-gerado_em", 1)
       .then((pagina) => {
-        if (ativo) setHistorico(Array.isArray(pagina) ? pagina : pagina?.items || []);
+        if (!ativo) return;
+        const item = (Array.isArray(pagina) ? pagina : pagina?.items || [])[0];
+        let dias = [];
+        try {
+          dias = JSON.parse(item?.dias_json || "[]");
+        } catch {
+          dias = [];
+        }
+        setSnapshot({ dias, gerado_em: item?.gerado_em || null });
+        if (dias.length > 0) setHistorico([]);
+        else carregarAoVivo();
       })
       .catch(() => {
-        if (ativo) setHistorico([]);
+        if (!ativo) return;
+        setSnapshot({ dias: [], gerado_em: null });
+        carregarAoVivo();
       });
+
     return () => {
       ativo = false;
     };
   }, []);
 
+  const diasBrutos = useMemo(
+    () => (snapshot?.dias?.length ? snapshot.dias : agregarDias(historico || [])),
+    [snapshot, historico]
+  );
+
   // Com filial selecionada, mede o ritmo daquela filial; se o histórico for curto, usa o da fábrica.
-  const { historicoBase, ritmoGlobal } = useMemo(() => {
-    const tudo = historico || [];
+  const { diasBase, ritmoGlobal } = useMemo(() => {
     const filial = String(unidade || "").trim();
-    if (!filial || filial.toLowerCase() === "todas") return { historicoBase: tudo, ritmoGlobal: false };
-    const daFilial = tudo.filter((p) => String(p.unidade || "").trim() === filial);
-    if (daFilial.length >= 15) return { historicoBase: daFilial, ritmoGlobal: false };
-    return { historicoBase: tudo, ritmoGlobal: true };
-  }, [historico, unidade]);
+    if (!filial || filial.toLowerCase() === "todas") return { diasBase: diasBrutos, ritmoGlobal: false };
+    const daFilial = diasBrutos.filter((d) => String(d.unidade || "").trim() === filial);
+    const diasTrabalhadosFilial = new Set(
+      daFilial.filter((d) => (Number(d.metros) || 0) > 0).map((d) => d.data)
+    ).size;
+    if (diasTrabalhadosFilial >= 8) return { diasBase: daFilial, ritmoGlobal: false };
+    return { diasBase: diasBrutos, ritmoGlobal: true };
+  }, [diasBrutos, unidade]);
 
   const resumoProducao = useMemo(
     () => resumirTelhasAProduzir({ pedidos, pedidosOdoo, bobinas }),
@@ -65,7 +111,7 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
   );
   const resumoColagem = useMemo(() => resumirColagem({ pedidos, pedidosOdoo }), [pedidos, pedidosOdoo]);
 
-  const ritmo = useMemo(() => calcularRitmo(historicoBase), [historicoBase]);
+  const ritmo = useMemo(() => calcularRitmoDeDias(diasBase), [diasBase]);
   const filaMaquinas = useMemo(
     () => projetarFilaPorMaquina(resumoProducao.porModelo, ritmo, ritmo.hoje),
     [resumoProducao.porModelo, ritmo]
@@ -118,7 +164,7 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
       .sort((a, b) => (b.dias || 0) - (a.dias || 0) || b.metrosPorDiaTrabalhado - a.metrosPorDiaTrabalhado);
   }, [ritmo, filaMaquinas]);
 
-  if (historico === null) {
+  if (historico === null && snapshot === null) {
     return (
       <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-4 sm:p-5">
         <div className="flex items-center gap-3">
@@ -326,6 +372,11 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
             ? ` · atenção: só ${ritmo.diasComRegistro} de ${ritmo.diasUteis} dias úteis tiveram apontamento`
             : ""}
           .
+        </p>
+
+        <p className="text-[10px] text-slate-400 font-medium">
+          Histórico recalculado todo dia às 05h
+          {snapshot?.gerado_em ? ` · última atualização ${dataBR(snapshot.gerado_em)} às ${horaBR(snapshot.gerado_em)}` : ""}.
         </p>
       </div>
     </div>

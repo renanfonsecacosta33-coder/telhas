@@ -80,45 +80,74 @@ export function ultimosDiasUteis(hojeISO, quantidade) {
 }
 
 /**
- * Ritmo real de produção medido nas OPs finalizadas.
- * Metros por dia útil (seg-sáb) e por dia corrido, além do ritmo de colagem
- * (produtos que passam pela colagem) e da velocidade pura em m/h.
+ * Agrupa as OPs finalizadas por dia e por unidade — formato do histórico diário
+ * recalculado todo dia às 05h.
  */
-export function calcularRitmo(pedidosFinalizados = [], opcoes = {}) {
+export function agregarDias(pedidosFinalizados = [], opcoes = {}) {
+  const { hoje = hojeLocalISO(), janelaDias = 45 } = opcoes;
+  const inicioISO = isoDeData(new Date(dataDeISO(hoje).getTime() - janelaDias * DIA_MS));
+  const mapa = {};
+
+  (pedidosFinalizados || []).forEach((p) => {
+    if (!p) return;
+    const data = String(p.data_finalizacao || "").slice(0, 10);
+    if (!data || data < inicioISO || data > hoje) return;
+    const unidade = String(p.unidade || "").trim() || "—";
+    const chave = `${data}|${unidade}`;
+    const dia = mapa[chave] || (mapa[chave] = { data, unidade, metros: 0, metros_colagem: 0, maquinas: {} });
+    const m = Number(p.metros) || Number(p.metragem_utilizada) || 0;
+    dia.metros += m;
+    if (modeloColagem(p)) dia.metros_colagem += m;
+    const maquina = String(p.maquina || p.maquina_origem || "").trim();
+    if (maquina) dia.maquinas[maquina] = (dia.maquinas[maquina] || 0) + m;
+  });
+
+  return Object.values(mapa).sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0));
+}
+
+/** Junta os dias de várias unidades em um único dia (soma metros e máquinas). */
+export function mesclarDias(dias = []) {
+  const mapa = {};
+  (dias || []).forEach((d) => {
+    if (!d || !d.data) return;
+    const dia =
+      mapa[d.data] || (mapa[d.data] = { data: d.data, unidade: "todas", metros: 0, metros_colagem: 0, maquinas: {} });
+    dia.metros += Number(d.metros) || 0;
+    dia.metros_colagem += Number(d.metros_colagem) || 0;
+    Object.entries(d.maquinas || {}).forEach(([nome, valor]) => {
+      dia.maquinas[nome] = (dia.maquinas[nome] || 0) + (Number(valor) || 0);
+    });
+  });
+  return Object.values(mapa);
+}
+
+/**
+ * Ritmo real de produção medido nos dias trabalhados.
+ * Metros tirados e colados por dia trabalhado e por hora de jornada (7h).
+ */
+export function calcularRitmoDeDias(dias = [], opcoes = {}) {
   const { hoje = hojeLocalISO(), janelaDias = 30 } = opcoes;
   const inicioISO = isoDeData(new Date(dataDeISO(hoje).getTime() - janelaDias * DIA_MS));
 
-  const janela = (pedidosFinalizados || []).filter((p) => {
-    if (!p) return false;
-    const data = String(p.data_finalizacao || "").slice(0, 10);
-    return data && data >= inicioISO && data <= hoje;
-  });
-
   let metros = 0;
-  let ops = 0;
   let metrosColagem = 0;
-  let opsColagem = 0;
   const metrosPorData = {};
   const colagemPorData = {};
   const maquinaPorData = {};
 
-  for (const p of janela) {
-    const m = Number(p.metros) || Number(p.metragem_utilizada) || 0;
-    const data = String(p.data_finalizacao).slice(0, 10);
+  (dias || []).forEach((d) => {
+    if (!d || !d.data || d.data < inicioISO || d.data > hoje) return;
+    const m = Number(d.metros) || 0;
+    const mc = Number(d.metros_colagem) || 0;
     metros += m;
-    ops += 1;
-    metrosPorData[data] = (metrosPorData[data] || 0) + m;
-    const maquina = String(p.maquina || p.maquina_origem || "").trim();
-    if (maquina) {
-      if (!maquinaPorData[maquina]) maquinaPorData[maquina] = {};
-      maquinaPorData[maquina][data] = (maquinaPorData[maquina][data] || 0) + m;
-    }
-    if (modeloColagem(p)) {
-      metrosColagem += m;
-      opsColagem += 1;
-      colagemPorData[data] = (colagemPorData[data] || 0) + m;
-    }
-  }
+    metrosColagem += mc;
+    metrosPorData[d.data] = (metrosPorData[d.data] || 0) + m;
+    if (mc > 0) colagemPorData[d.data] = (colagemPorData[d.data] || 0) + mc;
+    Object.entries(d.maquinas || {}).forEach(([nome, valor]) => {
+      if (!maquinaPorData[nome]) maquinaPorData[nome] = {};
+      maquinaPorData[nome][d.data] = (maquinaPorData[nome][d.data] || 0) + (Number(valor) || 0);
+    });
+  });
 
   const diasUteis = Math.max(1, contarDiasUteis(inicioISO, hoje));
   const dias7 = ultimosDiasUteis(hoje, 7);
@@ -143,7 +172,9 @@ export function calcularRitmo(pedidosFinalizados = [], opcoes = {}) {
       capacidade: mediaMelhoresDias(porData),
     };
   });
-  const porMaquina = Object.values(maquinas).sort((a, b) => b.metrosPorDiaUtil - a.metrosPorDiaUtil);
+  const porMaquina = Object.values(maquinas).sort(
+    (a, b) => b.metrosPorDiaTrabalhado - a.metrosPorDiaTrabalhado
+  );
 
   return {
     maquinas,
@@ -153,7 +184,6 @@ export function calcularRitmo(pedidosFinalizados = [], opcoes = {}) {
     janelaDias,
     diasUteis,
     diasComRegistro: Object.keys(metrosPorData).length,
-    ops,
     metros,
     diasTrabalhados,
     diasTrabalhadosColagem,
@@ -161,19 +191,21 @@ export function calcularRitmo(pedidosFinalizados = [], opcoes = {}) {
     metrosPorHora: metros / diasTrabalhados / HORAS_POR_DIA_UTIL,
     metrosPorDiaUtil: metros / diasUteis,
     metrosPorDiaCorrido: metros / janelaDias,
-    opsPorDiaUtil: ops / diasUteis,
     metrosColagem,
-    opsColagem,
     colagemPorDiaTrabalhado: metrosColagem / diasTrabalhadosColagem,
     colagemPorHora: metrosColagem / diasTrabalhadosColagem / HORAS_POR_DIA_UTIL,
     colagemPorDiaUtil: metrosColagem / diasUteis,
-    opsColagemPorDia: opsColagem / diasUteis,
     ritmo7: metros7 / Math.max(1, dias7.filter((dia) => (metrosPorData[dia] || 0) > 0).length),
     diasComColagem: Object.keys(colagemPorData).length,
     // Capacidade = média dos melhores 20% dos dias com produção daquela etapa.
     capacidadePerfilagem: mediaMelhoresDias(metrosPorData),
     capacidadeColagem: mediaMelhoresDias(colagemPorData),
   };
+}
+
+/** Atalho: calcula o ritmo direto a partir das OPs finalizadas. */
+export function calcularRitmo(pedidosFinalizados = [], opcoes = {}) {
+  return calcularRitmoDeDias(agregarDias(pedidosFinalizados, opcoes), opcoes);
 }
 
 function mediaMelhoresDias(metrosPorData) {
