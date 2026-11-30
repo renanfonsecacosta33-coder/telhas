@@ -68,7 +68,11 @@ export async function buscarOpsDasOfs(base44, entidade, pedidos) {
     records.push(...page.items);
     cursor = page.has_more ? page.next_cursor : null;
     paginas++;
-    if (paginas >= 3) break; // Trava de segurança: máximo 3 páginas (750 registros) para nunca travar a fila de rede
+    // Trava de segurança ampla: a fila do PCP tem milhares de OFs e cada uma pode ter
+    // várias OPs. Com um limite baixo, OPs ficavam de fora da lista e o PCP exibia a
+    // máquina programada no item (ex.: BANDEJA) em vez da máquina onde a OP realmente
+    // está (ex.: TP - 40). Até 20 páginas = 5000 registros.
+    if (paginas >= 20) break;
   } while (cursor);
   return records;
 }

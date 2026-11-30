@@ -26,11 +26,12 @@ export default function LocalizacaoStatusHero({
   const isCd = setor === "cd";
   const isTelha = setor === "telhas" || setor === "telha";
 
-  const maquinasLista = (() => {
+  // Máquinas onde as OPs reais estão (verdade física do chão de fábrica)
+  const maquinasDasOps = (() => {
     const setM = new Set();
-    // Nas OPs reais
     if (Array.isArray(ops)) {
       ops.forEach(op => {
+        if (!op || op.status === "cancelado" || op.status === "finalizado") return;
         const m = op.maquina || op.maquina_nome;
         if (!m) return;
         const mUpper = String(m).toUpperCase();
@@ -39,7 +40,12 @@ export default function LocalizacaoStatusHero({
         setM.add(m);
       });
     }
-    // Nos itens_json do pedido
+    return Array.from(setM).filter(Boolean);
+  })();
+
+  // Máquina apenas programada no item (pode ser a etapa final, ex.: BANDEJA)
+  const maquinasDosItens = (() => {
+    const setM = new Set();
     try {
       const itens = typeof pedido?.itens_json === "string" ? JSON.parse(pedido?.itens_json || "[]") : (pedido?.itens || []);
       if (Array.isArray(itens)) {
@@ -57,6 +63,10 @@ export default function LocalizacaoStatusHero({
     }
     return Array.from(setM).filter(Boolean);
   })();
+
+  // 🛡️ Com OP viva na máquina, a localização vem da OP — nunca da máquina
+  // programada no item, senão o PCP anuncia "Bandeja" com a peça ainda na TP-40.
+  const maquinasLista = maquinasDasOps.length > 0 ? maquinasDasOps : maquinasDosItens;
 
   // Filtrar OPs compatíveis com o setor deste card
   const opsValidas = Array.isArray(ops) ? ops.filter(op => {
