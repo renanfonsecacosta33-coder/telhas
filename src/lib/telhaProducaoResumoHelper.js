@@ -1,0 +1,183 @@
+import { calcularMetrosPedido, calcMetrosDeKg } from "./metrosHelper";
+import { metrosDoItem } from "./colagemResumoHelper";
+
+const norm = (v) =>
+  String(v || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .trim();
+
+const CORES_CONHECIDAS = [
+  "NATURAL", "BRANCO", "BRANCA", "BCO", "PRETO", "PRETA", "GRAFITE",
+  "CINZA", "VERMELHO", "VERMELHA", "AZUL", "VERDE", "AMARELO", "AMARELA",
+  "CERAMICA", "MARROM", "BEGE", "PALHA", "TERRACOTA", "OFF WHITE",
+];
+
+const ORIGEM_ORDEM = ["Nacional", "Importada", "Sem exigência", "A definir"];
+const MODELO_ORDEM = ["TP-40", "TP-25", "Ondulada", "Colonial", "Bandeja", "Bobininha", "Cumeeira", "Painel", "Outros"];
+const NAO_E_TELHA = /(PERFIL|CHAPA|BLANK|DOBRA|TIRA|RETALHO|CANTONEIRA|TUBO|BARRA)/;
+
+export function normalizarCor(valor) {
+  const c = norm(valor).replace(/\s+/g, " ");
+  if (!c) return "A definir";
+  if (c === "BCO" || c === "BRANCA") return "BRANCO";
+  if (c === "PRETA") return "PRETO";
+  if (c === "VERMELHA") return "VERMELHO";
+  if (c === "AMARELA") return "AMARELO";
+  return c;
+}
+
+export function normalizarOrigem(valor) {
+  const o = norm(valor);
+  if (o === "AMBAS") return "Sem exigência";
+  if (!o) return "A definir";
+  if (o.includes("IMPORT")) return "Importada";
+  if (o.includes("NACIONAL")) return "Nacional";
+  return "A definir";
+}
+
+export function modeloDeTelha(texto) {
+  const t = norm(texto);
+  if (t.includes("CUMEEIRA")) return "Cumeeira";
+  if (t.includes("BOBININHA") || t.includes("DESBOBINAD")) return "Bobininha";
+  if (t.includes("COLONIAL")) return "Colonial";
+  if (t.includes("ONDULAD")) return "Ondulada";
+  if (t.includes("BANDEJA")) return "Bandeja";
+  if (/TP\s*-?\s*40/.test(t)) return "TP-40";
+  if (/TP\s*-?\s*25/.test(t)) return "TP-25";
+  if (t.includes("PAINEL")) return "Painel";
+  return "Outros";
+}
+
+function corDeTexto(texto) {
+  const t = norm(texto);
+  for (const cor of CORES_CONHECIDAS) {
+    if (new RegExp(`\\b${cor}\\b`).test(t)) return normalizarCor(cor);
+  }
+  return "";
+}
+
+/** Metros lineares ainda disponíveis na bobina (restante real ou estimado pelo peso). */
+export function metrosDisponiveisBobina(b) {
+  if (!b) return 0;
+  const restante = Number(b.metragem_restante) || 0;
+  if (restante > 0) return restante;
+  const kg = Number(b.peso_kg) || 0;
+  if (kg <= 0) return 0;
+  const chapa = parseFloat(String(b.chapa || "").replace(",", ".")) || 0.43;
+  const largura = Number(b.largura_mm) || 1200;
+  return calcMetrosDeKg(kg, chapa, largura);
+}
+
+/**
+ * Resumo dos metros de telha que ainda faltam produzir, por modelo, origem e cor,
+ * comparando com os metros e bobinas realmente disponíveis no estoque de telhas.
+ */
+export function resumirTelhasAProduzir({ pedidos = [], pedidosOdoo = [], bobinas = [] } = {}) {
+  const modelos = {};
+  const origens = {};
+  const cores = {};
+  let total = 0;
+  let qtd = 0;
+
+  const bucket = (mapa, chave) => mapa[chave] || (mapa[chave] = { metros: 0, estoque: 0, bobinas: 0 });
+
+  const somar = (modelo, origem, cor, metros) => {
+    if (!(metros > 0)) return;
+    total += metros;
+    qtd += 1;
+    modelos[modelo] = (modelos[modelo] || 0) + metros;
+    bucket(origens, origem).metros += metros;
+    bucket(cores, cor).metros += metros;
+  };
+
+  // 1. Chão de fábrica (verdade física da produção)
+  const ofsComPedido = new Set();
+  (pedidos || []).forEach((p) => {
+    if (!p) return;
+    if (p.pedido_odoo_id) ofsComPedido.add(p.pedido_odoo_id);
+    if (p.of_odoo_id) ofsComPedido.add(`of:${p.of_odoo_id}`);
+    if (p.status === "finalizado" || p.status === "cancelado") return;
+
+    const texto = `${p.produto || ""} ${p.modelo || ""}`;
+    const metros = calcularMetrosPedido(p);
+    if (metros <= 0) return;
+
+    const cor = normalizarCor(p.cor_exigida || p.rvm_superior || p.rvm_inferior || "") === "A definir"
+      ? (corDeTexto(texto) || "A definir")
+      : normalizarCor(p.cor_exigida || p.rvm_superior || p.rvm_inferior);
+
+    somar(modeloDeTelha(texto), normalizarOrigem(p.origem_exigida), cor, metros);
+  });
+
+  // 2. Pedidos distribuídos que ainda não chegaram ao chão de fábrica
+  (pedidosOdoo || []).forEach((p) => {
+    if (!p || !["distribuido", "em_producao"].includes(p.status_pcp)) return;
+    if (ofsComPedido.has(p.id)) return;
+    if (p.of_odoo_id && ofsComPedido.has(`of:${p.of_odoo_id}`)) return;
+
+    let itens = [];
+    try {
+      itens = JSON.parse(p.itens_json || "[]");
+    } catch {
+      itens = [];
+    }
+
+    (Array.isArray(itens) ? itens : []).forEach((it) => {
+      if (!it || it.concluido || it.status === "cancelado") return;
+      const produto = String(it.produto || "");
+      if (NAO_E_TELHA.test(norm(`${produto} ${it.descricao || ""}`))) return;
+      const metros = metrosDoItem(it);
+      if (metros <= 0) return;
+
+      somar(
+        modeloDeTelha(produto),
+        normalizarOrigem(produto),
+        corDeTexto(produto) || "A definir",
+        metros
+      );
+    });
+  });
+
+  // 3. Estoque de bobinas de telhas (metros e quantidade por origem/cor)
+  let estoqueMetros = 0;
+  let estoqueBobinas = 0;
+  (bobinas || []).forEach((b) => {
+    if (!b || b.arquivada || b.setor === "corte_dobra") return;
+    const metros = metrosDisponiveisBobina(b);
+    estoqueMetros += metros;
+    estoqueBobinas += 1;
+    bucket(origens, normalizarOrigem(b.origem)).estoque += metros;
+    bucket(origens, normalizarOrigem(b.origem)).bobinas += 1;
+    bucket(cores, normalizarCor(b.cor)).estoque += metros;
+    bucket(cores, normalizarCor(b.cor)).bobinas += 1;
+  });
+
+  const porModelo = Object.entries(modelos)
+    .map(([label, metros]) => ({ label, metros }))
+    .sort((a, b) => {
+      const ia = MODELO_ORDEM.indexOf(a.label);
+      const ib = MODELO_ORDEM.indexOf(b.label);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    });
+
+  const porOrigem = ORIGEM_ORDEM
+    .map((label) => ({ label, ...(origens[label] || { metros: 0, estoque: 0, bobinas: 0 }) }))
+    .filter((o) => o.metros > 0 || o.estoque > 0);
+
+  const porCor = Object.entries(cores)
+    .map(([label, v]) => ({ label, ...v }))
+    .sort((a, b) => b.metros - a.metros);
+
+  return {
+    total,
+    qtd,
+    porModelo,
+    porOrigem,
+    porCor,
+    estoqueMetros,
+    estoqueBobinas,
+    faltandoMetros: Math.max(0, total - estoqueMetros),
+  };
+}

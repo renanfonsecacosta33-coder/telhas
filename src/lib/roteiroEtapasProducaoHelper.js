@@ -300,7 +300,15 @@ export function identificarRoteiroDoPedido(pedido, item = null, opsProducao = []
       setor: "telha",
       descricao: `Perfilação da telha superior na ${maquinaBaseTelha}`,
       ativo: true,
-      concluida: jaTotalmenteConcluido || jaEstaNaColagem || Boolean(alvoAtual.perfilacao_concluida || alvoAtual.maquina === "BANDEJA")
+      // 🛡️ A perfiladeira só conta como concluída quando a OP realmente saiu dela
+      // (OP já na BANDEJA/COLAGEM). A máquina programada no item costuma ser a etapa
+      // final (BANDEJA) e não prova que a telha superior já foi perfilada.
+      concluida: jaTotalmenteConcluido || jaEstaNaColagem || Boolean(
+        alvoAtual.perfilacao_concluida ||
+        maqChaoFabrica.includes("BANDEJA") ||
+        maqChaoFabrica.includes("COLAGEM") ||
+        (!opVinculada && alvoAtual.maquina === "BANDEJA")
+      )
     });
 
     etapas.push({
