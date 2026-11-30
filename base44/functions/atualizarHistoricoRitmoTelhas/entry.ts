@@ -1,10 +1,21 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.64';
 
-const JANELA_DIAS = 45;
 const DIA_MS = 86400000;
 
+function isoLocal(d: Date) {
+  const mes = String(d.getMonth() + 1).padStart(2, '0');
+  const dia = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${mes}-${dia}`;
+}
+
+/** Primeiro dia do mês anterior: o histórico sempre considera o mês passado inteiro. */
+function inicioMesAnterior() {
+  const hoje = new Date();
+  return isoLocal(new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1));
+}
+
 // Mesma regra da tela: quais produtos passam pela colagem
-function passaColagem(p) {
+function passaColagem(p: any) {
   const prod = String(p?.produto || p?.modelo || '').toUpperCase();
   if (prod.includes('BOBININHA') || prod.includes('CUMEEIRA')) return false;
   if (prod.includes('BANDEJA') || prod.includes('MANTA')) return true;
@@ -13,53 +24,120 @@ function passaColagem(p) {
   return false;
 }
 
+/** Tempo em que a máquina realmente rodou naquele pedido (colagem usa o tempo da colagem). */
+function segundosDeProducao(p: any) {
+  const colagem = String(p?.maquina || '').toUpperCase().trim() === 'COLAGEM';
+  const seg = colagem
+    ? Number(p.tempo_colagem_seg) || Number(p.tempo_producao_seg) || 0
+    : Number(p.tempo_producao_seg) || Number(p.tempo_colagem_seg) || 0;
+  return seg;
+}
+
+function mediana(valores: number[]) {
+  if (!valores.length) return 0;
+  const ordenados = [...valores].sort((a, b) => a - b);
+  const meio = Math.floor(ordenados.length / 2);
+  return ordenados.length % 2 ? ordenados[meio] : (ordenados[meio - 1] + ordenados[meio]) / 2;
+}
+
 /**
- * Recalcula o histórico de ritmo das telhas (metros tirados e colados por dia,
- * por unidade e por máquina) e grava um único snapshot lido pelo dashboard.
+ * Recalcula o histórico de ritmo das telhas:
+ *  - metros tirados e colados por dia, por unidade e por máquina;
+ *  - velocidade real de cada máquina (m/h) medida pelo tempo de produção dos pedidos,
+ *    ignorando o tempo em que a máquina ficou sem pedido para fazer.
+ * Janela: do dia 1º do mês anterior até hoje.
  * Roda todo dia às 05h pelo workflow "Histórico de Ritmo Telhas".
  */
-export default async function (req) {
+export default async function (req: Request) {
   try {
     const base44 = createClientFromRequest(req);
-    const user = await base44.auth.me().catch((e) => (e.status === 401 ? null : Promise.reject(e)));
+    const user = await base44.auth.me();
     if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
     if (user.role !== 'admin') return Response.json({ error: 'Forbidden' }, { status: 403 });
 
-    const corte = new Date(Date.now() - JANELA_DIAS * DIA_MS).toISOString().slice(0, 10);
+    const inicio = inicioMesAnterior();
 
-    const pagina = await base44.asServiceRole.entities.Pedido.filter(
-      { status: 'finalizado', data_finalizacao: { $gte: corte } },
-      { sort: '-data_finalizacao', limit: 1000 }
-    );
-    const pedidos = Array.isArray(pagina) ? pagina : pagina?.items || [];
-
-    const mapa = {};
-    for (const p of pedidos) {
-      const data = String(p.data_finalizacao || '').slice(0, 10);
-      if (!data) continue;
-      const unidade = String(p.unidade || '').trim() || '—';
-      const chave = `${data}|${unidade}`;
-      const dia = mapa[chave] || (mapa[chave] = { data, unidade, metros: 0, metros_colagem: 0, maquinas: {} });
-      const m = Number(p.metros) || Number(p.metragem_utilizada) || 0;
-      dia.metros += m;
-      if (passaColagem(p)) dia.metros_colagem += m;
-      const maquina = String(p.maquina || p.maquina_origem || '').trim();
-      if (maquina) dia.maquinas[maquina] = (dia.maquinas[maquina] || 0) + m;
+    // Lê todas as OPs finalizadas do período (paginado, sem perder pedido no corte de 1000)
+    const pedidos: any[] = [];
+    let cursor: string | null = null;
+    for (let volta = 0; volta < 8; volta++) {
+      const lote: any = await base44.asServiceRole.entities.Pedido.filter(
+        { status: 'finalizado', data_finalizacao: { $gte: inicio } },
+        { sort: '-data_finalizacao', limit: 500, ...(cursor ? { cursor } : {}) }
+      );
+      const itens: any[] = Array.isArray(lote) ? lote : lote?.items || [];
+      pedidos.push(...itens);
+      cursor = Array.isArray(lote) ? null : lote?.next_cursor || null;
+      if (!cursor || itens.length === 0) break;
     }
 
-    const dias = Object.values(mapa).sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0));
+    const mapa: Record<string, any> = {};
+    const velPorMaquina: Record<string, any> = {};
+
+    for (const p of pedidos) {
+      const data = String(p.data_finalizacao || '').slice(0, 10);
+      const metros = Number(p.metros) || Number(p.metragem_utilizada) || 0;
+      const maquina = String(p.maquina || p.maquina_origem || '').trim();
+
+      if (data) {
+        const unidade = String(p.unidade || '').trim() || '—';
+        const chave = `${data}|${unidade}`;
+        const dia = mapa[chave] || (mapa[chave] = { data, unidade, metros: 0, metros_colagem: 0, maquinas: {} });
+        dia.metros += metros;
+        if (passaColagem(p)) dia.metros_colagem += metros;
+        if (maquina) dia.maquinas[maquina] = (dia.maquinas[maquina] || 0) + metros;
+      }
+
+      // Velocidade: metros divididos pelas horas com a máquina rodando naquele pedido
+      const seg = segundosDeProducao(p);
+      if (maquina && metros > 0 && seg >= 60) {
+        const b =
+          velPorMaquina[maquina] ||
+          (velPorMaquina[maquina] = { nome: maquina, metros: 0, horas: 0, velocidades: [] });
+        b.metros += metros;
+        b.horas += seg / 3600;
+        b.velocidades.push(metros / (seg / 3600));
+      }
+    }
+
+    const dias: any[] = Object.values(mapa).sort((a: any, b: any) =>
+      a.data < b.data ? -1 : a.data > b.data ? 1 : 0
+    );
+    const maquinas: any[] = Object.values(velPorMaquina)
+      .map((b: any) => ({
+        nome: b.nome,
+        metros: Math.round(b.metros),
+        horas: Number(b.horas.toFixed(2)),
+        amostras: b.velocidades.length,
+        mediana_m_h: Number(mediana(b.velocidades).toFixed(1)),
+      }))
+      .sort((a: any, b: any) => b.metros - a.metros);
+
+    const janelaDias = Math.max(
+      1,
+      Math.round((Date.now() - new Date(`${inicio}T12:00:00`).getTime()) / DIA_MS) + 1
+    );
 
     // Um único snapshot vigente: limpa os anteriores e grava o novo
     await base44.asServiceRole.entities.HistoricoRitmoTelhas.deleteMany({});
     const registro = await base44.asServiceRole.entities.HistoricoRitmoTelhas.create({
       gerado_em: new Date().toISOString(),
-      janela_dias: JANELA_DIAS,
+      janela_inicio: inicio,
+      janela_dias: janelaDias,
       pedidos_lidos: pedidos.length,
       dias_json: JSON.stringify(dias),
+      maquinas_json: JSON.stringify(maquinas),
     });
 
-    return Response.json({ ok: true, id: registro.id, pedidos: pedidos.length, dias: dias.length });
-  } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return Response.json({
+      ok: true,
+      id: registro.id,
+      pedidos: pedidos.length,
+      dias: dias.length,
+      maquinas: maquinas.length,
+      inicio,
+    });
+  } catch (error: any) {
+    return Response.json({ error: error?.message || 'erro' }, { status: 500 });
   }
 }

@@ -33,6 +33,12 @@ export function isoDeData(data) {
   return `${ano}-${mes}-${dia}`;
 }
 
+/** Primeiro dia do mês anterior — o histórico sempre considera o mês passado inteiro. */
+export function inicioMesAnterior(hojeISO = hojeLocalISO()) {
+  const d = dataDeISO(hojeISO);
+  return isoDeData(new Date(d.getFullYear(), d.getMonth() - 1, 1, 12, 0, 0));
+}
+
 // Feriados nacionais de data fixa (a fábrica não produz neles)
 const FERIADOS_FIXOS = ["01-01", "21-04", "01-05", "07-09", "12-10", "02-11", "15-11", "20-11", "25-12"];
 
@@ -84,8 +90,8 @@ export function ultimosDiasUteis(hojeISO, quantidade) {
  * recalculado todo dia às 05h.
  */
 export function agregarDias(pedidosFinalizados = [], opcoes = {}) {
-  const { hoje = hojeLocalISO(), janelaDias = 45 } = opcoes;
-  const inicioISO = isoDeData(new Date(dataDeISO(hoje).getTime() - janelaDias * DIA_MS));
+  const { hoje = hojeLocalISO() } = opcoes;
+  const inicioISO = opcoes.inicioISO || inicioMesAnterior(hoje);
   const mapa = {};
 
   (pedidosFinalizados || []).forEach((p) => {
@@ -126,8 +132,12 @@ export function mesclarDias(dias = []) {
  * Metros tirados e colados por dia trabalhado e por hora de jornada (7h).
  */
 export function calcularRitmoDeDias(dias = [], opcoes = {}) {
-  const { hoje = hojeLocalISO(), janelaDias = 30 } = opcoes;
-  const inicioISO = isoDeData(new Date(dataDeISO(hoje).getTime() - janelaDias * DIA_MS));
+  const { hoje = hojeLocalISO() } = opcoes;
+  const inicioISO = opcoes.inicioISO || inicioMesAnterior(hoje);
+  const janelaDias = Math.max(
+    1,
+    Math.round((dataDeISO(hoje).getTime() - dataDeISO(inicioISO).getTime()) / DIA_MS) + 1
+  );
 
   let metros = 0;
   let metrosColagem = 0;
@@ -208,6 +218,65 @@ export function calcularRitmo(pedidosFinalizados = [], opcoes = {}) {
   return calcularRitmoDeDias(agregarDias(pedidosFinalizados, opcoes), opcoes);
 }
 
+function mediana(valores = []) {
+  if (!valores.length) return 0;
+  const ordenados = [...valores].sort((a, b) => a - b);
+  const meio = Math.floor(ordenados.length / 2);
+  return ordenados.length % 2 ? ordenados[meio] : (ordenados[meio - 1] + ordenados[meio]) / 2;
+}
+
+/**
+ * Velocidade real de cada máquina (m/h) pelo tempo de produção dos pedidos finalizados.
+ * Mede só o tempo com a máquina rodando, então o tempo parado (sem pedido) não entra.
+ */
+export function medirVelocidadesMaquinas(pedidosFinalizados = []) {
+  const mapa = {};
+  (pedidosFinalizados || []).forEach((p) => {
+    if (!p) return;
+    const maquina = String(p.maquina || p.maquina_origem || "").trim();
+    const metros = Number(p.metros) || Number(p.metragem_utilizada) || 0;
+    const colagem = maquina.toUpperCase() === "COLAGEM";
+    const seg = colagem
+      ? Number(p.tempo_colagem_seg) || Number(p.tempo_producao_seg) || 0
+      : Number(p.tempo_producao_seg) || Number(p.tempo_colagem_seg) || 0;
+    if (!maquina || metros <= 0 || seg < 60) return;
+    const b = mapa[maquina] || (mapa[maquina] = { nome: maquina, metros: 0, horas: 0, velocidades: [] });
+    b.metros += metros;
+    b.horas += seg / 3600;
+    b.velocidades.push(metros / (seg / 3600));
+  });
+  return Object.values(mapa).map((b) => ({
+    nome: b.nome,
+    metros: Math.round(b.metros),
+    horas: +b.horas.toFixed(2),
+    amostras: b.velocidades.length,
+    mediana_m_h: +mediana(b.velocidades).toFixed(1),
+  }));
+}
+
+/** Junta a velocidade medida (m/h) das máquinas ao ritmo calculado pelos dias. */
+export function aplicarVelocidadesMaquinas(ritmo = {}, medidas = []) {
+  const mapa = { ...(ritmo.maquinas || {}) };
+  (medidas || []).forEach((m) => {
+    const nome = String(m?.nome || "").trim();
+    const mH = Number(m?.mediana_m_h) || 0;
+    if (!nome || mH <= 0) return;
+    const base =
+      mapa[nome] || { nome, metros: 0, metrosPorDiaTrabalhado: 0, metrosPorHora: 0, diasComProducao: 0, capacidade: 0 };
+    mapa[nome] = {
+      ...base,
+      metrosPorHoraMedido: mH,
+      metrosPorDiaVelocidade: mH * HORAS_POR_DIA_UTIL,
+      amostrasTempo: Number(m.amostras) || 0,
+    };
+  });
+  return {
+    ...ritmo,
+    maquinas: mapa,
+    porMaquina: Object.values(mapa).sort((a, b) => b.metrosPorDiaTrabalhado - a.metrosPorDiaTrabalhado),
+  };
+}
+
 function mediaMelhoresDias(metrosPorData) {
   const valores = Object.values(metrosPorData || {})
     .filter((v) => v > 0)
@@ -226,13 +295,20 @@ export function projetarConclusao({
 } = {}) {
   const ritmoPerfilagem = Number(ritmo.metrosPorDiaUtil) || 0;
   const ritmoColagemAtual = Number(ritmo.colagemPorDiaUtil) || 0;
-  // A saída média de colagem mede a demanda (pouco material perfilado pronto),
-  // não a capacidade da máquina. Com fila grande, projeta-se pela capacidade.
+  // A velocidade medida (m/h com a máquina rodando) manda: o tempo em que a colagem
+  // fica sem material perfilado não é falta de capacidade dela.
+  const velocidadeColagem = Number(ritmo?.maquinas?.COLAGEM?.metrosPorDiaVelocidade) || 0;
+  const usarVelocidadeColagem = velocidadeColagem > 0;
   const usarCapacidadeColagem =
+    !usarVelocidadeColagem &&
     ritmoColagemAtual > 0 &&
     Number(ritmo.capacidadeColagem) > ritmoColagemAtual &&
     metrosColagem > ritmoColagemAtual * 10;
-  const ritmoColagem = usarCapacidadeColagem ? Number(ritmo.capacidadeColagem) : ritmoColagemAtual;
+  const ritmoColagem = usarVelocidadeColagem
+    ? velocidadeColagem
+    : usarCapacidadeColagem
+      ? Number(ritmo.capacidadeColagem)
+      : ritmoColagemAtual;
   const hoje = ritmo.hoje || hojeLocalISO();
 
   const diasPerfilagem = ritmoPerfilagem > 0 ? Math.ceil(metrosPerfilagem / ritmoPerfilagem) : null;
@@ -255,7 +331,7 @@ export function projetarConclusao({
     ritmoPerfilagem,
     ritmoColagem,
     ritmoColagemAtual,
-    modoColagem: usarCapacidadeColagem ? "capacidade" : "ritmo",
+    modoColagem: usarVelocidadeColagem ? "velocidade" : usarCapacidadeColagem ? "capacidade" : "ritmo",
     diasPerfilagem,
     diasColagem,
     dataPerfilagem,
@@ -281,10 +357,18 @@ export function projetarFilaPorMaquina(porModelo = [], ritmo = {}, hoje = hojeLo
   const mapa = ritmo.maquinas || {};
   const ritmoFabrica = Number(ritmo.metrosPorDiaTrabalhado) || 0;
   const filaPorMaquina = {};
+  // Cada máquina projeta pela velocidade medida enquanto roda; sem tempo registrado,
+  // cai na média por dia trabalhado.
+  const ritmoDaMaquina = (nome) => {
+    const base = mapa[nome];
+    const velocidade = Number(base?.metrosPorDiaVelocidade) || 0;
+    const media = Number(base?.metrosPorDiaTrabalhado) || 0;
+    return velocidade > 0 ? velocidade : media > 0 ? media : ritmoFabrica;
+  };
   const linhas = (porModelo || []).map((m) => {
     const nome = maquinaDoModelo(m.label) || "OUTRAS";
     const base = mapa[nome];
-    const metrosDia = base && base.metrosPorDiaTrabalhado > 0 ? base.metrosPorDiaTrabalhado : ritmoFabrica;
+    const metrosDia = ritmoDaMaquina(nome);
     filaPorMaquina[nome] = (filaPorMaquina[nome] || 0) + (Number(m.metros) || 0);
     const dias = metrosDia > 0 ? Math.ceil(filaPorMaquina[nome] / metrosDia) : null;
     return {
@@ -300,7 +384,7 @@ export function projetarFilaPorMaquina(porModelo = [], ritmo = {}, hoje = hojeLo
   const maquinas = Object.entries(filaPorMaquina)
     .map(([nome, metros]) => {
       const base = mapa[nome];
-      const metrosDia = base && base.metrosPorDiaTrabalhado > 0 ? base.metrosPorDiaTrabalhado : ritmoFabrica;
+      const metrosDia = ritmoDaMaquina(nome);
       const dias = metrosDia > 0 ? Math.ceil(metros / metrosDia) : null;
       return {
         nome,

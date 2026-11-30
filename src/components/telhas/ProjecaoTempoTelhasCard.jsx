@@ -8,6 +8,9 @@ import { resumirColagem } from "@/lib/colagemResumoHelper";
 import {
   agregarDias,
   calcularRitmoDeDias,
+  aplicarVelocidadesMaquinas,
+  medirVelocidadesMaquinas,
+  inicioMesAnterior,
   projetarConclusao,
   projetarFilaPorMaquina,
   dataDeISO,
@@ -48,7 +51,7 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
   useEffect(() => {
     let ativo = true;
     const carregarAoVivo = () => {
-      const corte = isoDeData(new Date(dataDeISO(hojeLocalISO()).getTime() - 45 * 86400000));
+      const corte = inicioMesAnterior();
       base44.entities.Pedido
         .filter(
           { status: "finalizado", data_finalizacao: { $gte: corte } },
@@ -68,18 +71,22 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
         if (!ativo) return;
         const item = (Array.isArray(pagina) ? pagina : pagina?.items || [])[0];
         let dias = [];
+        let maquinas = [];
         try {
           dias = JSON.parse(item?.dias_json || "[]");
+          maquinas = JSON.parse(item?.maquinas_json || "[]");
         } catch {
           dias = [];
+          maquinas = [];
         }
-        setSnapshot({ dias, gerado_em: item?.gerado_em || null });
-        if (dias.length > 0) setHistorico([]);
+        setSnapshot({ dias, maquinas, gerado_em: item?.gerado_em || null });
+        // Sem os dias ou sem a velocidade das máquinas no histórico, mede ao vivo
+        if (dias.length > 0 && maquinas.length > 0) setHistorico([]);
         else carregarAoVivo();
       })
       .catch(() => {
         if (!ativo) return;
-        setSnapshot({ dias: [], gerado_em: null });
+        setSnapshot({ dias: [], maquinas: [], gerado_em: null });
         carregarAoVivo();
       });
 
@@ -111,7 +118,16 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
   );
   const resumoColagem = useMemo(() => resumirColagem({ pedidos, pedidosOdoo }), [pedidos, pedidosOdoo]);
 
-  const ritmo = useMemo(() => calcularRitmoDeDias(diasBase), [diasBase]);
+  // Velocidade real de cada máquina (m/h com ela rodando): vem do histórico das 05h
+  // ou, se ele ainda não existir, é medida na hora pelas OPs finalizadas.
+  const maquinasMedidas = useMemo(
+    () => (snapshot?.maquinas?.length ? snapshot.maquinas : medirVelocidadesMaquinas(historico || [])),
+    [snapshot, historico]
+  );
+  const ritmo = useMemo(
+    () => aplicarVelocidadesMaquinas(calcularRitmoDeDias(diasBase), maquinasMedidas),
+    [diasBase, maquinasMedidas]
+  );
   const filaMaquinas = useMemo(
     () => projetarFilaPorMaquina(resumoProducao.porModelo, ritmo, ritmo.hoje),
     [resumoProducao.porModelo, ritmo]
@@ -154,8 +170,8 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
         const fila = filaPorNome[nome] || null;
         return {
           nome,
-          metrosPorDiaTrabalhado: hist.metrosPorDiaTrabalhado || 0,
-          metrosPorHora: hist.metrosPorHora || 0,
+          metrosPorDiaTrabalhado: hist.metrosPorDiaVelocidade || hist.metrosPorDiaTrabalhado || 0,
+          metrosPorHora: hist.metrosPorHoraMedido || hist.metrosPorHora || 0,
           fila: fila ? fila.metros : 0,
           dias: fila ? fila.dias : null,
           data: fila ? fila.data : null,
@@ -288,7 +304,7 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
             dias={projecao.diasPerfilagem}
             data={projecao.dataPerfilagem}
             extra={`${resumoProducao.porModelo.length} modelos`}
-            detalhe={`Base: ${fmt(ritmo.metros)} m tirados ÷ ${ritmo.diasTrabalhados} dias trabalhados (últimos ${ritmo.janelaDias} dias)`}
+            detalhe={`Base: velocidade de cada máquina enquanto roda · ${ritmo.diasTrabalhados} dias com produção desde ${dataBR(ritmo.inicioISO)}`}
           />
           <ProjecaoTrilha
             titulo="Colagem (falta colar)"
@@ -300,9 +316,11 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
             data={projecao.dataColagem}
             extra={`${fmt(resumoColagem.prontos)} m já perfilados`}
             detalhe={
-              projecao.modoColagem === "capacidade"
-                ? `${fmt(projecao.metrosColagemPendente)} m dependem de perfilagem · projetado pelos melhores dias de colagem (${fmt(ritmo.capacidadeColagem)} m/dia), pois a saída atual de ${fmt(ritmo.colagemPorDiaTrabalhado)} m/dia reflete falta de material perfilado`
-                : `Base: ${fmt(ritmo.metrosColagem)} m colados ÷ ${ritmo.diasTrabalhadosColagem} dias trabalhados`
+              projecao.modoColagem === "velocidade"
+                ? `${fmt(projecao.metrosColagemPendente)} m dependem de perfilagem · ritmo medido da colagem: ${fmtDec(ritmo.maquinas?.COLAGEM?.metrosPorHoraMedido || 0)} m/h com a máquina rodando`
+                : projecao.modoColagem === "capacidade"
+                  ? `${fmt(projecao.metrosColagemPendente)} m dependem de perfilagem · projetado pelos melhores dias de colagem (${fmt(ritmo.capacidadeColagem)} m/dia), pois a saída atual de ${fmt(ritmo.colagemPorDiaTrabalhado)} m/dia reflete falta de material perfilado`
+                  : `Base: ${fmt(ritmo.metrosColagem)} m colados ÷ ${ritmo.diasTrabalhadosColagem} dias trabalhados`
             }
           />
         </div>
@@ -365,8 +383,10 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
         )}
 
         <p className="text-[10px] text-slate-400 font-medium">
-          Base: total de metros tirados (e colados) dividido pelos dias em que realmente se trabalhou, nunca o pior dia.
-          Jornada de {HORAS_POR_DIA_UTIL}h (8h às 16h com 1h de almoço) para converter em metros por hora
+          Base: velocidade de cada máquina medida pelo tempo real de produção, contando só o tempo com a máquina rodando
+          (o tempo parado, sem pedido, não entra). Histórico sempre desde o dia 1º do mês anterior; sem tempo registrado,
+          vale a média por dia trabalhado. Jornada de {HORAS_POR_DIA_UTIL}h (8h às 16h com 1h de almoço) para converter
+          em metros por hora
           {ritmoGlobal ? " · ritmo de todas as filiais (histórico desta filial ainda é curto)" : ""}
           {ritmo.diasComRegistro < ritmo.diasUteis * 0.5
             ? ` · atenção: só ${ritmo.diasComRegistro} de ${ritmo.diasUteis} dias úteis tiveram apontamento`
