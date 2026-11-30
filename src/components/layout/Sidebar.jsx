@@ -8,7 +8,7 @@ import {
   Truck, BarChart2, FileText, Tag, Archive, Zap, Users, LogOut, Cog, FlaskConical, ArrowLeftRight, Map, BookmarkPlus, Scissors, Home, ShieldCheck
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { usuarioTemPermissaoAba } from "@/lib/permissoesAbas";
+import { usuarioTemPermissaoAba, isUsuarioAutorizadoGerencia } from "@/lib/permissoesAbas";
 
 const ICON_MAP = {
   LayoutDashboard, Circle, Snowflake, Package, Factory, Settings,
@@ -156,7 +156,12 @@ export default function Sidebar({ isOpen, onToggle }) {
                   Principal
                 </p>
               )}
-              {FIXED_NAV.filter(item => usuarioTemPermissaoAba(user, item.path)).map(renderLink)}
+              {FIXED_NAV.filter(item => {
+                if (item.path === "/gerencia-producao") {
+                  return isUsuarioAutorizadoGerencia(user);
+                }
+                return usuarioTemPermissaoAba(user, item.path);
+              }).map(renderLink)}
 
               {dynamicItems.length > 0 && (
                 <>

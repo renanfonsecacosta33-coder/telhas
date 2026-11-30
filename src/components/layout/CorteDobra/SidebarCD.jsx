@@ -7,7 +7,7 @@ import {
   FlaskConical, Wrench, Map, BookmarkPlus, Truck, Bell, Settings
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { usuarioTemPermissaoAba } from "@/lib/permissoesAbas";
+import { usuarioTemPermissaoAba, isUsuarioAutorizadoGerencia } from "@/lib/permissoesAbas";
 import { useFilial } from "@/contexts/FilialContext";
 import { ehIvaipora } from "@/lib/maquinasPorFilial";
 
@@ -140,7 +140,12 @@ export default function SidebarCD({ isOpen, onToggle }) {
                   Principal
                 </p>
               )}
-              {NAV.filter(item => usuarioTemPermissaoAba(user, item.path)).map(renderLink)}
+              {NAV.filter(item => {
+                if (item.path === "/gerencia-producao") {
+                  return isUsuarioAutorizadoGerencia(user);
+                }
+                return usuarioTemPermissaoAba(user, item.path);
+              }).map(renderLink)}
 
               {(isAdmin || isSuperAdmin || user?.permitido_central_alertas === true || isGerencia) && (
                 <>

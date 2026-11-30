@@ -69,6 +69,28 @@ export function getTodasAbasIds() {
 }
 
 /**
+ * Valida se o usuário tem permissão para visualizar a Central Gerencial de Produção (V2 SCRAP).
+ * Regra expressa: Somente Renan e Marco possuem visualização e acesso no momento.
+ */
+export function isUsuarioAutorizadoGerencia(user) {
+  if (!user) return false;
+
+  const email = String(user.email || "").toLowerCase().trim();
+  const nome = String(user.name || user.nome || user.full_name || "").toLowerCase().trim();
+
+  const isRenan =
+    email.includes("renan") ||
+    nome.includes("renan") ||
+    email === "renanfonsecacosta33@gmail.com";
+
+  const isMarco =
+    email.includes("marco") ||
+    nome.includes("marco");
+
+  return isRenan || isMarco;
+}
+
+/**
  * Normaliza a lista de abas permitidas do usuário
  */
 export function extrairAbasPermitidas(user) {

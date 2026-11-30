@@ -1,5 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
+import { useAuth } from "@/lib/AuthContext";
+import { isUsuarioAutorizadoGerencia } from "@/lib/permissoesAbas";
 import { useFilial } from "@/contexts/FilialContext";
 import { useGerenciaProducaoData } from "@/hooks/useGerenciaProducaoData";
 import { calcularTopoExecutivo } from "@/lib/gerencia/topoExecutivoCalc";
@@ -19,6 +21,7 @@ import {
   RefreshCw,
   Building2,
   ShieldCheck,
+  ShieldAlert,
   TrendingDown,
   ArrowLeft,
 } from "lucide-react";
@@ -26,8 +29,11 @@ import { toast } from "sonner";
 
 export default function PainelGerenteProducao() {
   const navigate = useNavigate();
+  const { user, isLoadingAuth } = useAuth();
   const { filialAtiva } = useFilial();
   const [activeTab, setActiveTab] = useState("telhas");
+
+  const isAutorizado = isUsuarioAutorizadoGerencia(user);
 
   const {
     isLoading,
@@ -75,6 +81,31 @@ export default function PainelGerenteProducao() {
     parametros,
     filialAtiva,
   ]);
+
+  if (isLoadingAuth) {
+    return (
+      <div className="flex items-center justify-center min-h-[50vh]">
+        <div className="w-8 h-8 border-4 border-muted border-t-primary rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  if (!isAutorizado) {
+    return (
+      <div className="max-w-md mx-auto my-16 p-6 bg-card border border-border rounded-2xl text-center space-y-4 shadow-sm">
+        <div className="w-12 h-12 rounded-full bg-red-500/10 text-red-500 flex items-center justify-center mx-auto">
+          <ShieldAlert className="w-6 h-6" />
+        </div>
+        <h2 className="text-lg font-bold text-foreground">Acesso Restrito à Gerência</h2>
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          Esta tela gerencial V2 está em fase piloto exclusiva para a diretoria/gerência (Renan e Marco). Se você precisa de acesso, solicite autorização direta.
+        </p>
+        <Button onClick={() => (window.location.href = "/")} variant="outline" className="text-xs">
+          Voltar ao Início
+        </Button>
+      </div>
+    );
+  }
 
   const handleSalvarParametros = async (novosParams) => {
     await mutations.salvarParametros.mutateAsync({
