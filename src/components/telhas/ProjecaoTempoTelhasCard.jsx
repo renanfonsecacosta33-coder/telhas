@@ -1,0 +1,261 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { Timer, Gauge, Snowflake, Ruler, TrendingUp, TrendingDown, AlertTriangle, ChevronRight, Activity } from "lucide-react";
+import { base44 } from "@/api/base44Client";
+import { hojeLocalISO } from "@/lib/dataLocal";
+import { resumirTelhasAProduzir } from "@/lib/telhaProducaoResumoHelper";
+import { resumirColagem } from "@/lib/colagemResumoHelper";
+import { calcularRitmo, projetarConclusao, projetarPorModelo, dataDeISO, isoDeData } from "@/lib/projecaoTelhas";
+import ProjecaoTrilha from "./ProjecaoTrilha";
+
+const fmt = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
+const fmtDec = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+const dataBR = (iso) => {
+  if (!iso) return "—";
+  const [ano, mes, dia] = String(iso).slice(0, 10).split("-");
+  return `${dia}/${mes}/${ano}`;
+};
+
+function MetricaRitmo({ titulo, valor, unidade, cor }) {
+  return (
+    <div className={`px-3 py-2 rounded-xl border flex flex-col ${cor}`}>
+      <span className="text-[10px] font-bold uppercase tracking-wide opacity-80">{titulo}</span>
+      <span className="text-base font-black leading-tight">
+        {valor} <span className="text-[10px] font-bold opacity-70">{unidade}</span>
+      </span>
+    </div>
+  );
+}
+
+export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = [], bobinas = [], unidade = "" }) {
+  const [historico, setHistorico] = useState(null);
+
+  useEffect(() => {
+    let ativo = true;
+    const corte = isoDeData(new Date(dataDeISO(hojeLocalISO()).getTime() - 45 * 86400000));
+    base44.entities.Pedido
+      .filter(
+        { status: "finalizado", data_finalizacao: { $gte: corte } },
+        { limit: 1000, sort: "-data_finalizacao" }
+      )
+      .then((pagina) => {
+        if (ativo) setHistorico(Array.isArray(pagina) ? pagina : pagina?.items || []);
+      })
+      .catch(() => {
+        if (ativo) setHistorico([]);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, []);
+
+  // Com filial selecionada, mede o ritmo daquela filial; se o histórico for curto, usa o da fábrica.
+  const { historicoBase, ritmoGlobal } = useMemo(() => {
+    const tudo = historico || [];
+    const filial = String(unidade || "").trim();
+    if (!filial || filial.toLowerCase() === "todas") return { historicoBase: tudo, ritmoGlobal: false };
+    const daFilial = tudo.filter((p) => String(p.unidade || "").trim() === filial);
+    if (daFilial.length >= 15) return { historicoBase: daFilial, ritmoGlobal: false };
+    return { historicoBase: tudo, ritmoGlobal: true };
+  }, [historico, unidade]);
+
+  const resumoProducao = useMemo(
+    () => resumirTelhasAProduzir({ pedidos, pedidosOdoo, bobinas }),
+    [pedidos, pedidosOdoo, bobinas]
+  );
+  const resumoColagem = useMemo(() => resumirColagem({ pedidos, pedidosOdoo }), [pedidos, pedidosOdoo]);
+
+  const ritmo = useMemo(() => calcularRitmo(historicoBase), [historicoBase]);
+  const projecao = useMemo(
+    () =>
+      projetarConclusao({
+        metrosPerfilagem: resumoProducao.total,
+        metrosColagem: resumoColagem.total,
+        metrosJaProntos: resumoColagem.prontos,
+        ritmo,
+      }),
+    [resumoProducao.total, resumoColagem.total, resumoColagem.prontos, ritmo]
+  );
+  const porModelo = useMemo(
+    () => projetarPorModelo(resumoProducao.porModelo, projecao.ritmoPerfilagem, ritmo.hoje),
+    [resumoProducao.porModelo, projecao.ritmoPerfilagem, ritmo.hoje]
+  );
+
+  if (historico === null) {
+    return (
+      <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs p-4 sm:p-5">
+        <div className="flex items-center gap-3">
+          <div className="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
+            <Timer className="w-6 h-6 animate-pulse" />
+          </div>
+          <div>
+            <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Projeção de Conclusão</p>
+            <p className="text-sm font-semibold text-slate-500">Lendo o histórico real de produção...</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const tendencia = ritmo.metrosPorDiaUtil > 0 ? ((ritmo.ritmo7 / ritmo.metrosPorDiaUtil) - 1) * 100 : 0;
+  const colagemNecessaria =
+    projecao.diasPerfilagem > 0 ? resumoColagem.total / projecao.diasPerfilagem : 0;
+  const semRitmo = !(projecao.ritmoPerfilagem > 0);
+
+  return (
+    <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
+      <div className="p-4 sm:p-5 space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center gap-4">
+          <div className="flex items-center gap-4 lg:min-w-[260px]">
+            <div className="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0">
+              <Timer className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Projeção de Conclusão</p>
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-3xl font-black text-indigo-700 tracking-tight">
+                  {projecao.diasTotais === null ? "—" : fmt(projecao.diasTotais)}
+                </span>
+                <span className="text-xs font-bold text-slate-400">dias úteis</span>
+              </div>
+              <p className="text-[11px] text-slate-500 font-medium mt-0.5">
+                {semRitmo
+                  ? "Sem histórico de OPs finalizadas para projetar"
+                  : `Fila zerada em ${dataBR(projecao.dataConclusao)} no ritmo atual`}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 flex-1">
+            <MetricaRitmo
+              titulo="Perfilagem"
+              valor={fmtDec(ritmo.metrosPorDiaUtil)}
+              unidade="m/dia útil"
+              cor="bg-blue-50 text-blue-800 border-blue-200"
+            />
+            <MetricaRitmo
+              titulo="Colagem"
+              valor={fmtDec(ritmo.colagemPorDiaUtil)}
+              unidade="m/dia útil"
+              cor="bg-rose-50 text-rose-800 border-rose-200"
+            />
+            <MetricaRitmo
+              titulo="Produção"
+              valor={fmtDec(ritmo.opsPorDiaUtil)}
+              unidade="OPs/dia"
+              cor="bg-slate-50 text-slate-700 border-slate-200"
+            />
+            <MetricaRitmo
+              titulo="Velocidade"
+              valor={fmtDec(ritmo.metrosPorHora)}
+              unidade="m/h"
+              cor="bg-emerald-50 text-emerald-800 border-emerald-200"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5 lg:items-end shrink-0">
+            <div
+              className={`flex items-center gap-1.5 text-[11px] font-bold rounded-lg px-2.5 py-1 border ${
+                tendencia >= 0
+                  ? "text-emerald-700 bg-emerald-50 border-emerald-200"
+                  : "text-amber-800 bg-amber-50 border-amber-200"
+              }`}
+            >
+              {tendencia >= 0 ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
+              {fmtDec(ritmo.ritmo7)} m/dia nos últimos 7 dias úteis ({tendencia >= 0 ? "+" : ""}
+              {fmtDec(tendencia)}% vs média)
+            </div>
+            {projecao.gargalo === "colagem" ? (
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                Gargalo: colagem ({fmt(projecao.diasColagem - projecao.diasPerfilagem)} dias úteis a mais)
+              </div>
+            ) : projecao.gargalo === "perfilagem" ? (
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-blue-800 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1">
+                <Activity className="w-3.5 h-3.5" />
+                Gargalo: perfilagem ({fmt(projecao.diasPerfilagem - projecao.diasColagem)} dias úteis a mais)
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+                <Gauge className="w-3.5 h-3.5 text-slate-400" />
+                Perfilagem e colagem no mesmo ritmo
+              </div>
+            )}
+            {projecao.gargalo === "colagem" && colagemNecessaria > 0 && (
+              <p className="text-[10px] font-semibold text-slate-500 lg:text-right">
+                Para empatar com a perfilagem, a colagem precisaria de {fmt(colagemNecessaria)} m/dia útil
+              </p>
+            )}
+            <Link
+              to="/maquina/colagem"
+              className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 hover:text-rose-700"
+            >
+              Abrir painel da Colagem <ChevronRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+          <ProjecaoTrilha
+            titulo="Perfilagem (telhas a produzir)"
+            icone={Ruler}
+            tom="blue"
+            metros={resumoProducao.total}
+            ritmoDia={ritmo.metrosPorDiaUtil}
+            opsDia={ritmo.opsPorDiaUtil}
+            dias={projecao.diasPerfilagem}
+            data={projecao.dataPerfilagem}
+            extra={`${resumoProducao.porModelo.length} modelos`}
+            detalhe={`Base: ${fmt(ritmo.metros)} m em ${fmt(ritmo.ops)} OPs finalizadas nos últimos ${ritmo.janelaDias} dias (${ritmo.diasUteis} dias úteis)`}
+          />
+          <ProjecaoTrilha
+            titulo="Colagem (falta colar)"
+            icone={Snowflake}
+            tom="rose"
+            metros={resumoColagem.total}
+            ritmoDia={projecao.ritmoColagem}
+            opsDia={ritmo.opsColagemPorDia}
+            dias={projecao.diasColagem}
+            data={projecao.dataColagem}
+            extra={`${fmt(resumoColagem.prontos)} m já perfilados`}
+            detalhe={
+              projecao.modoColagem === "capacidade"
+                ? `${fmt(projecao.metrosColagemPendente)} m dependem de perfilagem · projetado pela capacidade (${fmt(ritmo.capacidadeColagem)} m/dia nos melhores dias), pois a saída atual de ${fmt(ritmo.colagemPorDiaUtil)} m/dia reflete falta de material perfilado`
+                : `${fmt(projecao.metrosColagemPendente)} m dependem de perfilagem antes de colar`
+            }
+          />
+        </div>
+
+        {porModelo.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 mr-1">
+              <Gauge className="w-3.5 h-3.5 text-slate-400" /> Previsão por modelo (nesta ordem)
+            </span>
+            {porModelo.map((m) => (
+              <div
+                key={m.label}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white flex items-center gap-2"
+              >
+                <span className="text-[11px] font-bold uppercase tracking-wide text-slate-700">{m.label}</span>
+                <span className="text-sm font-black leading-none text-slate-800">{fmt(m.metros)} m</span>
+                <span className="text-[11px] font-semibold text-indigo-700">
+                  {fmt(m.dias)} d · {dataBR(m.data)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <p className="text-[10px] text-slate-400 font-medium">
+          Dias úteis = segunda a sábado, sem feriados nacionais. Ritmo calculado sobre OPs realmente finalizadas
+          {ritmoGlobal ? " de todas as filiais (histórico desta filial ainda é curto)" : ""}
+          {ritmo.horasColagem < 1 ? " · o tempo de colagem não é apontado nas OPs, por isso a projeção de colagem usa metros/dia" : ""}
+          {ritmo.diasComRegistro < ritmo.diasUteis * 0.5
+            ? ` · atenção: só ${ritmo.diasComRegistro} de ${ritmo.diasUteis} dias úteis tiveram finalização registrada`
+            : ""}
+          .
+        </p>
+      </div>
+    </div>
+  );
+}
