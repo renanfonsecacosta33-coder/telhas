@@ -160,7 +160,6 @@ const AuthenticatedApp = () => {
         <Route path="/cola" element={<Cola />} />
         <Route path="/mapa-barracao" element={<Navigate to="/producao" replace />} />
         <Route path="/dashboard-telhas" element={<DashboardTelhas />} />
-        <Route path="/gerencia-producao" element={<PainelGerenteProducao />} />
         <Route path="/telhas/logistica" element={<Logistica mode="montagem" defaultTab="telhas" />} />
       </Route>
       <Route path="/vendedor" element={<VendedorEstoque />} />
@@ -171,6 +170,7 @@ const AuthenticatedApp = () => {
       <Route path="/logistica" element={<LogisticaStandalone />} />
       <Route path="/logistica-geral" element={<LogisticaStandalone />} />
       <Route path="/pcp" element={<CentralPCP />} />
+      <Route path="/gerencia-producao" element={<PainelGerenteProducao />} />
       <Route path="/setor" element={<SeletorSetor />} />
       <Route path="/bobina-qr/:id" element={<BobinaQR />} />
       <Route path="/calendario-entregas" element={<CalendarioLogisticaPage />} />

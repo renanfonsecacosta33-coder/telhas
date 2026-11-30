@@ -18,7 +18,8 @@ import {
   Calendar,
   Download,
   Smartphone,
-  GitBranch
+  GitBranch,
+  ShieldCheck
 } from "lucide-react";
 import { useTheme } from "@/lib/ThemeContext";
 import UserAvatarButton from "@/components/UserAvatarButton";
@@ -137,6 +138,17 @@ const ALL_MODULES = [
     iconBg: "bg-indigo-500/10 shadow-indigo-900/20",
     type: "route",
     routeTarget: "/pops"
+  },
+  {
+    key: "app_gerencia_producao",
+    title: "Gerência de Produção",
+    description: "Custos, perdas, caçambas e saúde das 2 fábricas",
+    icon: <ShieldCheck className="w-6 h-6 sm:w-7 sm:h-7 text-red-400" />,
+    gradient: "from-slate-800 to-slate-900 dark:from-slate-900 dark:to-slate-950",
+    borderColor: "border-slate-700/50 hover:border-red-500/50",
+    iconBg: "bg-red-500/10 shadow-red-900/20",
+    type: "route",
+    routeTarget: "/gerencia-producao"
   }
 ];
 
@@ -214,6 +226,7 @@ export default function SeletorSetor() {
     }
 
     if (role === "super_admin" || role === "admin") return true;
+    if (appKey === "app_gerencia_producao") return user?.gerencia === true;
     if (appKey === "app_pops_fluxogramas") return true;
 
     if (role === "encarregado") {

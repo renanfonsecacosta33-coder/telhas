@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 import { useFilial } from "@/contexts/FilialContext";
 import { useGerenciaProducaoData } from "@/hooks/useGerenciaProducaoData";
 import { calcularTopoExecutivo } from "@/lib/gerencia/topoExecutivoCalc";
@@ -19,10 +20,12 @@ import {
   Building2,
   ShieldCheck,
   TrendingDown,
+  ArrowLeft,
 } from "lucide-react";
 import { toast } from "sonner";
 
 export default function PainelGerenteProducao() {
+  const navigate = useNavigate();
   const { filialAtiva } = useFilial();
   const [activeTab, setActiveTab] = useState("telhas");
 
@@ -109,22 +112,33 @@ export default function PainelGerenteProducao() {
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-16">
+    <div className="space-y-6 max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 pb-16">
       {/* Cabeçalho da Central Gerencial */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-border/60">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight flex items-center gap-2">
-              <ShieldCheck className="w-6 h-6 text-red-500" />
-              Central Gerencial de Produção
-            </h1>
-            <Badge variant="outline" className="border-red-500/40 text-red-400 font-bold text-xs uppercase">
-              V2 SCRAP
-            </Badge>
+        <div className="flex items-start gap-3">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => navigate("/setor")}
+            title="Voltar aos módulos"
+            className="shrink-0 -ml-1 text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </Button>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight flex items-center gap-2">
+                <ShieldCheck className="w-6 h-6 text-red-500" />
+                Central Gerencial de Produção
+              </h1>
+              <Badge variant="outline" className="border-red-500/40 text-red-400 font-bold text-xs uppercase">
+                V2 SCRAP
+              </Badge>
+            </div>
+            <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+              Visão unificada das 2 fábricas (Telhas & C&D), parametrização de custos e perdas em tempo real
+            </p>
           </div>
-          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-            Visão unificada das 2 fábricas (Telhas & C&D), parametrização de custos e perdas em tempo real
-          </p>
         </div>
 
         <div className="flex items-center gap-2">

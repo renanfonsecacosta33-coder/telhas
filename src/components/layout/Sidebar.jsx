@@ -18,7 +18,6 @@ const ICON_MAP = {
 
 const FIXED_NAV = [
   { path: "/", label: "Dashboard", icon: LayoutDashboard },
-  { path: "/gerencia-producao", label: "Gerência Produção", icon: ShieldCheck },
   { path: "/producao", label: "Produção", icon: Factory },
   { path: "/bobinas", label: "Bobinas", icon: Circle },
   { path: "/isopor", label: "Estoque Isopor", icon: Snowflake },
