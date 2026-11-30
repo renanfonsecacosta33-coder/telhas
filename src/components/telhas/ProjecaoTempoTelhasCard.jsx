@@ -74,8 +74,9 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
         let dias = [];
         let maquinas = [];
         try {
-          dias = JSON.parse(item?.dias_json || "[]");
-          maquinas = JSON.parse(item?.maquinas_json || "[]");
+          const bruto = JSON.parse(item?.dias_json || "[]");
+          dias = Array.isArray(bruto) ? bruto : bruto?.dias || [];
+          maquinas = Array.isArray(bruto) ? [] : bruto?.maquinas || [];
         } catch {
           dias = [];
           maquinas = [];

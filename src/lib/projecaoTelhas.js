@@ -33,10 +33,19 @@ export function isoDeData(data) {
   return `${ano}-${mes}-${dia}`;
 }
 
-/** Primeiro dia do mês anterior — o histórico sempre considera o mês passado inteiro. */
+/** Primeiro dia do mês anterior. */
 export function inicioMesAnterior(hojeISO = hojeLocalISO()) {
   const d = dataDeISO(hojeISO);
   return isoDeData(new Date(d.getFullYear(), d.getMonth() - 1, 1, 12, 0, 0));
+}
+
+/** Janela do histórico de ritmo: os últimos 20 dias úteis. */
+export const DIAS_HISTORICO = 20;
+
+/** Primeiro dia da janela: o 20º dia útil contando de hoje para trás. */
+export function inicioJanelaRitmo(hojeISO = hojeLocalISO(), dias = DIAS_HISTORICO) {
+  const lista = ultimosDiasUteis(hojeISO, dias);
+  return lista[lista.length - 1] || hojeISO;
 }
 
 // Feriados nacionais de data fixa (a fábrica não produz neles)
@@ -83,15 +92,6 @@ export function ultimosDiasUteis(hojeISO, quantidade) {
     cursor.setDate(cursor.getDate() - 1);
   }
   return dias;
-}
-
-/** Janela do histórico: os últimos 20 dias úteis. */
-export const DIAS_JANELA_RITMO = 20;
-
-/** Primeiro dia da janela: o 20º dia útil contando de hoje para trás. */
-export function inicioJanelaRitmo(hojeISO = hojeLocalISO(), dias = DIAS_JANELA_RITMO) {
-  const lista = ultimosDiasUteis(hojeISO, dias);
-  return lista[lista.length - 1] || hojeISO;
 }
 
 /**

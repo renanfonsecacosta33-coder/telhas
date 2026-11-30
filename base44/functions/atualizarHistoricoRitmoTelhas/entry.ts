@@ -136,11 +136,9 @@ export default async function (req: Request) {
     await base44.asServiceRole.entities.HistoricoRitmoTelhas.deleteMany({});
     const registro = await base44.asServiceRole.entities.HistoricoRitmoTelhas.create({
       gerado_em: new Date().toISOString(),
-      janela_inicio: inicio,
       janela_dias: janelaDias,
       pedidos_lidos: pedidos.length,
-      dias_json: JSON.stringify(dias),
-      maquinas_json: JSON.stringify(maquinas),
+      dias_json: JSON.stringify({ inicio, dias, maquinas }),
     });
 
     return Response.json({
