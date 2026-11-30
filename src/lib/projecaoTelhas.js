@@ -85,13 +85,22 @@ export function ultimosDiasUteis(hojeISO, quantidade) {
   return dias;
 }
 
+/** Janela do histórico: os últimos 20 dias úteis. */
+export const DIAS_JANELA_RITMO = 20;
+
+/** Primeiro dia da janela: o 20º dia útil contando de hoje para trás. */
+export function inicioJanelaRitmo(hojeISO = hojeLocalISO(), dias = DIAS_JANELA_RITMO) {
+  const lista = ultimosDiasUteis(hojeISO, dias);
+  return lista[lista.length - 1] || hojeISO;
+}
+
 /**
  * Agrupa as OPs finalizadas por dia e por unidade — formato do histórico diário
  * recalculado todo dia às 05h.
  */
 export function agregarDias(pedidosFinalizados = [], opcoes = {}) {
   const { hoje = hojeLocalISO() } = opcoes;
-  const inicioISO = opcoes.inicioISO || inicioMesAnterior(hoje);
+  const inicioISO = opcoes.inicioISO || inicioJanelaRitmo(hoje);
   const mapa = {};
 
   (pedidosFinalizados || []).forEach((p) => {
@@ -133,7 +142,7 @@ export function mesclarDias(dias = []) {
  */
 export function calcularRitmoDeDias(dias = [], opcoes = {}) {
   const { hoje = hojeLocalISO() } = opcoes;
-  const inicioISO = opcoes.inicioISO || inicioMesAnterior(hoje);
+  const inicioISO = opcoes.inicioISO || inicioJanelaRitmo(hoje);
   const janelaDias = Math.max(
     1,
     Math.round((dataDeISO(hoje).getTime() - dataDeISO(inicioISO).getTime()) / DIA_MS) + 1

@@ -10,7 +10,7 @@ import {
   calcularRitmoDeDias,
   aplicarVelocidadesMaquinas,
   medirVelocidadesMaquinas,
-  inicioMesAnterior,
+  inicioJanelaRitmo,
   projetarConclusao,
   projetarFilaPorMaquina,
   simularFilaColagem,
@@ -52,7 +52,7 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
   useEffect(() => {
     let ativo = true;
     const carregarAoVivo = () => {
-      const corte = inicioMesAnterior();
+      const corte = inicioJanelaRitmo();
       base44.entities.Pedido
         .filter(
           { status: "finalizado", data_finalizacao: { $gte: corte } },
@@ -424,7 +424,7 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
 
         <p className="text-[10px] text-slate-400 font-medium">
           Base: velocidade de cada máquina medida pelo tempo real de produção, contando só o tempo com a máquina rodando
-          (o tempo parado, sem pedido, não entra). Histórico sempre desde o dia 1º do mês anterior; sem tempo registrado,
+          (o tempo parado, sem pedido, não entra). Histórico sempre dos últimos 20 dias úteis; sem tempo registrado,
           vale a média por dia trabalhado. Jornada de {HORAS_POR_DIA_UTIL}h (8h às 16h com 1h de almoço) para converter
           em metros por hora
           {ritmoGlobal ? " · ritmo de todas as filiais (histórico desta filial ainda é curto)" : ""}

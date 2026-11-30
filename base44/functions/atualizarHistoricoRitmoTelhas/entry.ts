@@ -8,10 +8,24 @@ function isoLocal(d: Date) {
   return `${d.getFullYear()}-${mes}-${dia}`;
 }
 
-/** Primeiro dia do mês anterior: o histórico sempre considera o mês passado inteiro. */
-function inicioMesAnterior() {
-  const hoje = new Date();
-  return isoLocal(new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1));
+const FERIADOS_FIXOS = ['01-01', '21-04', '01-05', '07-09', '12-10', '02-11', '15-11', '20-11', '25-12'];
+
+/** Mesma regra da tela: domingo e feriado nacional não contam como dia útil. */
+function ehDiaUtil(d: Date) {
+  if (d.getDay() === 0) return false;
+  const mmdd = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return !FERIADOS_FIXOS.includes(mmdd);
+}
+
+/** Primeiro dia da janela: o 20º dia útil contando de hoje para trás. */
+function inicioJanelaRitmo(dias = 20) {
+  const cursor = new Date();
+  let contados = 0;
+  while (contados < dias) {
+    if (ehDiaUtil(cursor)) contados += 1;
+    if (contados < dias) cursor.setDate(cursor.getDate() - 1);
+  }
+  return isoLocal(cursor);
 }
 
 // Mesma regra da tela: quais produtos passam pela colagem
@@ -45,7 +59,7 @@ function mediana(valores: number[]) {
  *  - metros tirados e colados por dia, por unidade e por máquina;
  *  - velocidade real de cada máquina (m/h) medida pelo tempo de produção dos pedidos,
  *    ignorando o tempo em que a máquina ficou sem pedido para fazer.
- * Janela: do dia 1º do mês anterior até hoje.
+ * Janela: os últimos 20 dias úteis.
  * Roda todo dia às 05h pelo workflow "Histórico de Ritmo Telhas".
  */
 export default async function (req: Request) {
@@ -55,7 +69,7 @@ export default async function (req: Request) {
     if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
     if (user.role !== 'admin') return Response.json({ error: 'Forbidden' }, { status: 403 });
 
-    const inicio = inicioMesAnterior();
+    const inicio = inicioJanelaRitmo();
 
     // Lê todas as OPs finalizadas do período (paginado, sem perder pedido no corte de 1000)
     const pedidos: any[] = [];
