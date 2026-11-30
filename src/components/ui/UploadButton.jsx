@@ -34,16 +34,19 @@ export default function UploadButton({
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const handleSelect = (source) => {
-    setSheetOpen(false);
-    if (source === "camera" && cameraRef?.current) {
-      cameraRef.current.value = "";
-      cameraRef.current.click();
-    } else if (source === "gallery" && fileRef?.current) {
-      fileRef.current.value = "";
-      fileRef.current.click();
-    } else if (source === "scan") {
+    if (source === "scan") {
+      setSheetOpen(false);
       abrirAdobeScan(fileRef);
+      return;
     }
+    // Abre a câmera/seletor ANTES de fechar a gaveta: no tablet o clique precisa
+    // sair ainda dentro do toque do operador, senão o navegador bloqueia.
+    const input = source === "camera" ? cameraRef?.current : fileRef?.current;
+    if (input) {
+      input.value = "";
+      input.click();
+    }
+    setSheetOpen(false);
   };
 
   return (

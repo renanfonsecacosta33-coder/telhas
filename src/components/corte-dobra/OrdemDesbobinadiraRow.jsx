@@ -27,6 +27,7 @@ import {
 } from "@/lib/prioridadeHelper";
 import SmartImage from "@/components/ui/SmartImage";
 import { comprimirImagemParaUpload } from "@/lib/compressImage";
+import { enviarFotoProducao } from "@/lib/fotoUpload";
 import SenhaGestorDialog from "@/components/pcp/SenhaGestorDialog";
 import { getEspessuraNumeroDesb, isAbaixoDoMinimoDesbobinadeira02, ESPESSURA_MINIMA_DESBOBINADEIRA_02 } from "@/lib/regrasFabrica";
 import { useRegrasProducao } from "@/lib/regrasProducao";
@@ -563,8 +564,7 @@ function OrdemDesbobinadiraRow({ ordem: o, onUpdate, onDelete, isGestor, zoom = 
     if (!file) return;
     setUploadingFoto(true);
     try {
-      const fileOtimizado = await comprimirImagemParaUpload(file);
-      const { file_url } = await base44.integrations.Core.UploadFile({ file: fileOtimizado });
+      const file_url = await enviarFotoProducao(file);
       setTempFotoUrl(file_url);
       setPesoRealLido(Math.round(o.kg_estimado || 0).toString());
       setConfirmarPesoDialog(true);

@@ -31,6 +31,7 @@ import IniciarOpOperadoresDialog from "@/components/producao/IniciarOpOperadores
 import ChatPedidoButton from "@/components/chat/ChatPedidoButton";
 import ApontamentoOpButton from "@/components/producao/ApontamentoOpButton";
 import { comprimirImagemParaUpload } from "@/lib/compressImage";
+import { enviarFotoProducao } from "@/lib/fotoUpload";
 import { getItens, computePercentual, statusPcpPorPercentual, buildItensJson, classGrupo } from "@/lib/pedidoOdooHelper";
 import {
   PrioridadeBadge,
@@ -438,8 +439,7 @@ function OrdemMaquinaRow({ ordem: o, onUpdate, onDelete, isGestor, zoom = "norma
     if (!file) return;
     setUploadingFoto(true);
     try {
-      const fileOtimizado = await comprimirImagemParaUpload(file, 1280, 0.72);
-      const { file_url } = await base44.integrations.Core.UploadFile({ file: fileOtimizado });
+      const file_url = await enviarFotoProducao(file, { maxDim: 1280, qualidade: 0.72 });
       const prodSeg = calcularProdSeg();
       await finalizarOrdem(file_url, prodSeg, false, "");
     } catch (err) {

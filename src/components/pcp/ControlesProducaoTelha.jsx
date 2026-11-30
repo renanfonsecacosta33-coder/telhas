@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { Play, Pause, Camera, CheckCircle2, RotateCcw, Layers } from "lucide-react";
 import { format } from "date-fns";
+import { enviarFotoProducao } from "@/lib/fotoUpload";
 
 /**
  * Controles de produção de TELHAS direto na Central PCP (exclusivo Ivaiporã).
@@ -186,7 +187,7 @@ export default function ControlesProducaoTelha({ op }) {
     if (!file) return;
     setEnviandoFoto(true);
     try {
-      const { file_url } = await base44.integrations.Core.UploadFile({ file });
+      const file_url = await enviarFotoProducao(file);
       const metragemReal = metragemTotalPedido() || Number(op.metragem_planejada) || 0;
       await base44.entities.Pedido.update(op.id, {
         status: "finalizado",

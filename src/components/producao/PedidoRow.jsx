@@ -29,6 +29,7 @@ import BadgeDataEntregaEChegada from "@/components/corte-dobra/BadgeDataEntregaE
 import AlertaMultiplasOpsMesmoPedido from "@/components/producao/AlertaMultiplasOpsMesmoPedido"; import BandejaColagemInfoPanel from "@/components/producao/BandejaColagemInfoPanel";
 import SmartImage from "@/components/ui/SmartImage";
 import { comprimirImagemParaUpload, criarPreviewLocalInstantaneo } from "@/lib/compressImage";
+import { enviarFotoProducao } from "@/lib/fotoUpload";
 import { isTelhaBandeja, verificarStatusComponentesBandeja } from "@/lib/bandejaHelper"; import { descricaoItemOriginal, verificarDivergenciaModeloDescricao } from "@/lib/descricaoItemOriginal";
 import { useRegrasProducao } from "@/lib/regrasProducao";
 import { detectarTipoProdutoTelha, detectarEPSTelha, detectarMaquinaTelha } from "@/lib/pedidoOdooHelper";
@@ -751,8 +752,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
 
     uploadFotoEpsPromiseRef.current = (async () => {
       try {
-        const fileOtimizado = await comprimirImagemParaUpload(file);
-        const { file_url } = await base44.integrations.Core.UploadFile({ file: fileOtimizado });
+        const file_url = await enviarFotoProducao(file);
         setFotoColagemEpsUrl(file_url);
         return file_url;
       } catch (err) {
@@ -1438,9 +1438,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
 
     uploadFotoFinalizacaoPromiseRef.current = (async () => {
       try {
-        const fileOtimizado = await comprimirImagemParaUpload(file);
-        const res = await base44.integrations.Core.UploadFile({ file: fileOtimizado });
-        const linkFinal = res?.file_url;
+        const linkFinal = await enviarFotoProducao(file);
         if (!linkFinal) throw new Error("Servidor não retornou link permanente.");
         setFotoFinalizacaoUrl(linkFinal);
         toast.success("Foto do material salva com sucesso!");

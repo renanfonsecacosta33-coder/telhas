@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { Play, Pause, Camera, CheckCircle2, RotateCcw, Wrench } from "lucide-react";
 import { format } from "date-fns";
+import { enviarFotoProducao } from "@/lib/fotoUpload";
 
 const hhmmss = (s) => {
   const t = Math.max(0, Math.floor(s || 0));
@@ -115,7 +116,7 @@ export default function OpCDControleLinha({ op, pedido, onSalvar }) {
     if (!file) return;
     setEnviandoFoto(true);
     try {
-      const { file_url } = await base44.integrations.Core.UploadFile({ file });
+      const file_url = await enviarFotoProducao(file);
       await onSalvar(op, {
         status: "finalizado",
         tempo_producao_seg: tempoProducaoSeg(),
