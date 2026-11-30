@@ -23,6 +23,7 @@ import QuickActionDialogTelhas from "@/components/telhas/QuickActionDialogTelhas
 import HistoricoBobinasTelhas from "@/components/telhas/HistoricoBobinasTelhas";
 import KpiDetailSidebarTelhas from "@/components/telhas/KpiDetailSidebarTelhas";
 import MetrosAColarCard from "@/components/telhas/MetrosAColarCard";
+import MetrosTelhaProducaoCard from "@/components/telhas/MetrosTelhaProducaoCard";
 import AjustarMetragensModal from "@/components/telhas/AjustarMetragensModal";
 import { calcularMetrosPedido, calcularKgPedido } from "@/lib/metrosHelper";
 import { calcularCustoOrdem } from "@/lib/custoPedidoHelper";
@@ -657,6 +658,13 @@ export default function DashboardTelhas() {
         <>
           {/* Metros que ainda faltam colar (EPS e Bandeja) */}
           <MetrosAColarCard pedidos={pedidosFiltrados} pedidosOdoo={odooFiltrados} />
+
+          {/* Metros de telha a produzir por modelo, origem e cor vs. estoque de bobinas */}
+          <MetrosTelhaProducaoCard
+            pedidos={pedidosFiltrados}
+            pedidosOdoo={odooFiltrados}
+            bobinas={bobinas}
+          />
 
           {/* 1. KPIS PRINCIPAIS (HERO GRID) */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

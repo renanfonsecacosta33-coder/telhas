@@ -42,7 +42,7 @@ function chaveEps(tipo) {
 }
 
 /** Metros lineares de um item de pedido Odoo (MT direto, KG convertido). */
-function metrosDoItem(it) {
+export function metrosDoItem(it) {
   const q = Number(it?.quantidade) || 0;
   if (q <= 0) return 0;
   const u = String(it?.unidade || "").toUpperCase();
