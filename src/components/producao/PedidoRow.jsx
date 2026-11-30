@@ -17,7 +17,7 @@ import IniciarOpOperadoresDialog from "@/components/producao/IniciarOpOperadores
 import ItensVariacoesTelhas from "@/components/producao/ItensVariacoesTelhas";
 import PainelBobinaInferior from "@/components/producao/PainelBobinaInferior";
 import SeletorBobinaProducao from "@/components/producao/SeletorBobinaProducao";
-import { isBobinaAberta } from "@/lib/bobinaStatusHelper"; import { comPrioridade } from "@/lib/rateLimiter";
+import { isBobinaAberta } from "@/lib/bobinaStatusHelper"; import { comPrioridade } from "@/lib/rateLimiter"; import { descontarConsumiveisColagem } from "@/lib/baixaConsumiveisColagem";
 import CumeeiraEstoqueDialog from "@/components/producao/CumeeiraEstoqueDialog";
 import { playFinishSound, speakOpFinalizada, playAlertSound } from "@/lib/sounds";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -1468,11 +1468,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
       alert("Informe a metragem real (maior que 0)");
       return;
     }
-    if (uploadingFoto) {
-      toast.info("Aguarde a foto terminar de salvar na nuvem...");
-      return;
-    }
-
+    // A foto pode ainda estar subindo: o await abaixo espera o envio terminar
     let urlFinalFoto = fotoFinalizacaoUrl;
     if (uploadFotoFinalizacaoPromiseRef.current) {
       try {
@@ -1504,34 +1500,10 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
         if (p.inicio_producao_ts) {
           colagSeg += Math.floor((Date.now() - new Date(p.inicio_producao_ts).getTime()) / 1000);
         }
-        // Desconta isopor somente na finalização da colagem
-        if (p.eps && p.isopor_utilizado > 0) {
-          const isopores = await base44.entities.Isopor.list().catch(() => []);
-          const isoporItem = isopores.find(i => i.tipo === p.eps);
-          if (isoporItem) {
-            const novaQtd = Math.max(0, (isoporItem.quantidade || 0) - p.isopor_utilizado);
-            await base44.entities.Isopor.update(isoporItem.id, { quantidade: novaQtd });
-          }
-        }
-        // Desconta Manta (somente TELHA + EPS + MANTA)
-        if (p.produto === "TELHA + EPS + MANTA" && Number(p.metros) > 0) {
-          const mantas = await base44.entities.Produto.filter({ categoria: "Consumivel", nome: "Manta" }).catch(() => []);
-          if (mantas && mantas.length > 0) {
-            const manta = mantas[0];
-            const novaQtd = Math.max(0, (manta.quantidade || 0) - Number(p.metros));
-            await base44.entities.Produto.update(manta.id, { quantidade: +novaQtd.toFixed(1) });
-          }
-        }
-        // Desconta Cola (~0,05 kg por metro de telha EPS)
-        if (Number(p.metros) > 0) {
-          const colas = await base44.entities.Produto.filter({ categoria: "Cola" }).catch(() => []);
-          if (colas && colas.length > 0) {
-            const cola = colas[0];
-            const kgCola = +(Number(p.metros) * 0.05).toFixed(2);
-            const novaQtd = Math.max(0, (cola.quantidade || 0) - kgCola);
-            await base44.entities.Produto.update(cola.id, { quantidade: +novaQtd.toFixed(2) });
-          }
-        }
+        // Isopor, manta e cola são baixados em segundo plano, sem segurar a finalização
+        descontarConsumiveisColagem(p).catch((e) =>
+          console.warn("Baixa de consumíveis da colagem pendente:", e)
+        );
         playFinishSound();
         speakOpFinalizada("COLAGEM", p.numero_pedido);
 
@@ -2977,9 +2949,9 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
               <Button variant="outline" disabled={salvandoFinalizacao} onClick={() => setMetragemDialog(false)}>Cancelar</Button>
               <Button
                 onClick={confirmarFinalizacao}
-                disabled={salvandoFinalizacao || !metragemReal || Number(metragemReal) <= 0 || !fotoFinalizacaoUrl || uploadingFoto || fotoFinalizacaoUrl.startsWith("blob:")}
+                disabled={salvandoFinalizacao || !metragemReal || Number(metragemReal) <= 0 || !fotoFinalizacaoUrl}
                 className={`gap-1.5 font-bold ${
-                  salvandoFinalizacao || !metragemReal || Number(metragemReal) <= 0 || !fotoFinalizacaoUrl || uploadingFoto || fotoFinalizacaoUrl.startsWith("blob:")
+                  salvandoFinalizacao || !metragemReal || Number(metragemReal) <= 0 || !fotoFinalizacaoUrl
                     ? "bg-slate-200 text-slate-400 cursor-not-allowed"
                     : "bg-green-600 hover:bg-green-700 text-white shadow-sm cursor-pointer"
                 }`}

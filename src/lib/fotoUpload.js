@@ -17,7 +17,14 @@
 
 import { base44 } from "@/api/base44Client";
 import { comprimirImagemParaUpload } from "@/lib/compressImage";
-import { agendarComRetry } from "@/lib/rateLimiter";
+
+const MAX_TENTATIVAS_UPLOAD = 3;
+
+function ehLimite(erro) {
+  if (!erro) return false;
+  if (erro.status === 429) return true;
+  return /rate limit|too many requests/i.test(String(erro.message || ""));
+}
 
 const TIPO_POR_EXTENSAO = {
   jpg: "image/jpeg",
@@ -48,14 +55,25 @@ function comoArquivo(entrada, nome) {
   throw new Error("Arquivo de foto inválido.");
 }
 
+// A foto é uma ação do operador e NÃO entra na fila das listagens: esperando a
+// janela de requisições da tela, o envio podia ficar parado por até um minuto.
 async function subir(arquivo) {
-  const resposta = await agendarComRetry(
-    () => base44.integrations.Core.UploadPublicFile({ file: arquivo }),
-    true
-  );
-  const url = resposta?.file_url;
-  if (!url) throw new Error("O servidor não devolveu o link da foto.");
-  return url;
+  let ultimoErro = null;
+  for (let tentativa = 1; tentativa <= MAX_TENTATIVAS_UPLOAD; tentativa++) {
+    try {
+      const resposta = await base44.integrations.Core.UploadPublicFile({ file: arquivo });
+      const url = resposta?.file_url;
+      if (!url) throw new Error("O servidor não devolveu o link da foto.");
+      return url;
+    } catch (erro) {
+      ultimoErro = erro;
+      const redeInstavel = !erro?.status;
+      if (!ehLimite(erro) && !redeInstavel) throw erro;
+      if (tentativa === MAX_TENTATIVAS_UPLOAD) break;
+      await new Promise((r) => setTimeout(r, 700 * tentativa));
+    }
+  }
+  throw ultimoErro || new Error("Não foi possível enviar a foto.");
 }
 
 /**
@@ -63,7 +81,7 @@ async function subir(arquivo) {
  * @param {File|Blob} entrada foto escolhida/t irada pelo operador
  * @returns {Promise<string>} file_url da foto
  */
-export async function enviarFotoProducao(entrada, { maxDim = 1280, qualidade = 0.72, nome = "foto.jpg" } = {}) {
+export async function enviarFotoProducao(entrada, { maxDim = 1024, qualidade = 0.68, nome = "foto.jpg" } = {}) {
   const original = comoArquivo(entrada, nome);
 
   let otimizada = original;
