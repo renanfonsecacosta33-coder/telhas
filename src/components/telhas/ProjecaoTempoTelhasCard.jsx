@@ -13,11 +13,12 @@ import {
   inicioMesAnterior,
   projetarConclusao,
   projetarFilaPorMaquina,
-  dataDeISO,
-  isoDeData,
+  simularFilaColagem,
   HORAS_POR_DIA_UTIL,
 } from "@/lib/projecaoTelhas";
 import ProjecaoTrilha from "./ProjecaoTrilha";
+import ColagemFilaDiaria from "./ColagemFilaDiaria";
+import CalculoProjecaoDetalhe from "./CalculoProjecaoDetalhe";
 
 const fmt = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
 const fmtDec = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
@@ -154,6 +155,19 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
       }),
     [resumoProducao.total, resumoColagem.total, resumoColagem.prontos, ritmoEfetivo]
   );
+  // Fila de colagem dia a dia (o que entra da perfilagem e o que sai da colagem).
+  const filaColagemDias = useMemo(
+    () =>
+      simularFilaColagem({
+        prontos: resumoColagem.prontos,
+        aPerfilar: projecao.metrosColagemPendente,
+        ritmoPerfilagem: projecao.ritmoPerfilagem,
+        ritmoColagem: projecao.ritmoColagem,
+        fracaoColagem: resumoProducao.total > 0 ? resumoColagem.total / resumoProducao.total : 1,
+        hoje: ritmo.hoje,
+      }),
+    [resumoColagem.prontos, resumoColagem.total, projecao, resumoProducao.total, ritmo.hoje]
+  );
   const porModelo = filaMaquinas.porModelo;
   const maquinasFluxo = useMemo(() => {
     const filaPorNome = {};
@@ -168,15 +182,21 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
       .map((nome) => {
         const hist = (ritmo.maquinas || {})[nome] || {};
         const fila = filaPorNome[nome] || null;
+        // A taxa exibida é exatamente a usada no cálculo dos dias (uma fonte só).
+        const metrosDia =
+          fila?.metrosPorDiaUtil ?? hist.metrosPorDiaVelocidade ?? hist.metrosPorDiaTrabalhado ?? 0;
         return {
           nome,
-          metrosPorDiaTrabalhado: hist.metrosPorDiaVelocidade || hist.metrosPorDiaTrabalhado || 0,
-          metrosPorHora: hist.metrosPorHoraMedido || hist.metrosPorHora || 0,
+          metrosPorDiaTrabalhado: metrosDia,
+          metrosPorHora: fila?.metrosPorHora ?? metrosDia / HORAS_POR_DIA_UTIL,
           fila: fila ? fila.metros : 0,
           dias: fila ? fila.dias : null,
           data: fila ? fila.data : null,
+          mHMedido: hist.metrosPorHoraMedido || 0,
+          amostras: hist.amostrasTempo || 0,
         };
       })
+      .filter((m) => m.metrosPorDiaTrabalhado > 0 || m.fila > 0)
       .sort((a, b) => (b.dias || 0) - (a.dias || 0) || b.metrosPorDiaTrabalhado - a.metrosPorDiaTrabalhado);
   }, [ritmo, filaMaquinas]);
 
@@ -227,26 +247,26 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 flex-1">
             <MetricaRitmo
-              titulo="Tirados / dia trab."
-              valor={fmtDec(ritmo.metrosPorDiaTrabalhado)}
+              titulo="Perfilado / dia útil"
+              valor={fmtDec(projecao.ritmoPerfilagem)}
               unidade="m/dia"
               cor="bg-blue-50 text-blue-800 border-blue-200"
             />
             <MetricaRitmo
-              titulo="Tirados / hora"
-              valor={fmtDec(ritmo.metrosPorHora)}
+              titulo="Perfilado / hora"
+              valor={fmtDec(projecao.ritmoPerfilagem / HORAS_POR_DIA_UTIL)}
               unidade="m/h"
               cor="bg-emerald-50 text-emerald-800 border-emerald-200"
             />
             <MetricaRitmo
-              titulo="Colados / dia trab."
-              valor={fmtDec(ritmo.colagemPorDiaTrabalhado)}
+              titulo="Colado / dia útil"
+              valor={fmtDec(projecao.ritmoColagem)}
               unidade="m/dia"
               cor="bg-rose-50 text-rose-800 border-rose-200"
             />
             <MetricaRitmo
-              titulo="Colados / hora"
-              valor={fmtDec(ritmo.colagemPorHora)}
+              titulo="Colado / hora"
+              valor={fmtDec(projecao.ritmoColagem / HORAS_POR_DIA_UTIL)}
               unidade="m/h"
               cor="bg-slate-50 text-slate-700 border-slate-200"
             />
@@ -325,6 +345,12 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
           />
         </div>
 
+        <ColagemFilaDiaria
+          dias={filaColagemDias}
+          prontos={resumoColagem.prontos}
+          total={resumoColagem.total}
+        />
+
         {maquinasFluxo.length > 0 && (
           <div className="pt-2 border-t border-slate-100">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
@@ -381,6 +407,20 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
             ))}
           </div>
         )}
+
+        <CalculoProjecaoDetalhe
+          maquinas={maquinasFluxo.filter((m) => m.nome !== "COLAGEM")}
+          colagem={{
+            amostras: ritmo.maquinas?.COLAGEM?.amostrasTempo || 0,
+            mHMedido: ritmo.maquinas?.COLAGEM?.metrosPorHoraMedido || 0,
+            metrosPorDiaTrabalhado: projecao.ritmoColagem,
+            fila: resumoColagem.total,
+            dias: projecao.diasColagem,
+            data: projecao.dataColagem,
+          }}
+          jornada={HORAS_POR_DIA_UTIL}
+          inicioISO={ritmo.inicioISO}
+        />
 
         <p className="text-[10px] text-slate-400 font-medium">
           Base: velocidade de cada máquina medida pelo tempo real de produção, contando só o tempo com a máquina rodando

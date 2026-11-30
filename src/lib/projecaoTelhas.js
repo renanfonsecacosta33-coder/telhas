@@ -345,6 +345,39 @@ export function projetarConclusao({
 }
 
 /**
+ * Fila de colagem dia a dia: quanto entra (metros perfilados que exigem colagem)
+ * e quanto sai (metros colados) em cada dia útil, até a fila zerar.
+ * A fila nunca fica negativa: a colagem só cola o que já está perfilado.
+ */
+export function simularFilaColagem({
+  prontos = 0,
+  aPerfilar = 0,
+  ritmoPerfilagem = 0,
+  ritmoColagem = 0,
+  fracaoColagem = 1,
+  hoje = hojeLocalISO(),
+  maxDias = 40,
+} = {}) {
+  const entradaDia =
+    Math.max(0, Number(ritmoPerfilagem) || 0) * Math.min(1, Math.max(0, Number(fracaoColagem) || 0));
+  const saidaDia = Math.max(0, Number(ritmoColagem) || 0);
+  let fila = Math.max(0, Number(prontos) || 0);
+  let restante = Math.max(0, Number(aPerfilar) || 0);
+  const dias = [{ data: hoje, hoje: true, entrada: 0, saida: 0, fila }];
+  let cursor = hoje;
+  for (let i = 0; i < maxDias; i++) {
+    if (fila <= 0 && restante <= 0) break;
+    cursor = adicionarDiasUteis(cursor, 1);
+    const entrada = Math.min(entradaDia, restante);
+    const saida = Math.min(saidaDia, fila + entrada);
+    fila = Math.max(0, fila + entrada - saida);
+    restante = Math.max(0, restante - entrada);
+    dias.push({ data: cursor, hoje: false, entrada, saida, fila });
+  }
+  return dias;
+}
+
+/**
  * Data prevista por modelo, considerando que a fila é produzida na ordem exibida
  * (acumula os metros de cada modelo sobre o mesmo ritmo).
  */
