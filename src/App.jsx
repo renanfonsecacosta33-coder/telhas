@@ -83,6 +83,7 @@ const CentralAlertas = lazy(() => import('@/pages/corte-dobra/CentralAlertas'));
 const CentralPCP = lazy(() => import('@/pages/CentralPCP'));
 const CalendarioLogisticaPage = lazy(() => import('@/pages/CalendarioLogisticaPage'));
 const DashboardExpedicao = lazy(() => import('@/pages/expedicao/Dashboard'));
+const PainelGerenteProducao = lazy(() => import('@/pages/gerencia/PainelGerenteProducao'));
 const RecebimentoExpedicao = lazy(() => import('@/pages/expedicao/Recebimento'));
 const EstoqueExpedicao = lazy(() => import('@/pages/expedicao/Estoque'));
 const MapaArmazenagem = lazy(() => import('@/pages/expedicao/MapaArmazenagem'));
@@ -159,6 +160,7 @@ const AuthenticatedApp = () => {
         <Route path="/cola" element={<Cola />} />
         <Route path="/mapa-barracao" element={<Navigate to="/producao" replace />} />
         <Route path="/dashboard-telhas" element={<DashboardTelhas />} />
+        <Route path="/gerencia-producao" element={<PainelGerenteProducao />} />
         <Route path="/telhas/logistica" element={<Logistica mode="montagem" defaultTab="telhas" />} />
       </Route>
       <Route path="/vendedor" element={<VendedorEstoque />} />
@@ -175,6 +177,7 @@ const AuthenticatedApp = () => {
       <Route path="/timeline-carregamento" element={<TimelineCarregamentoPage />} />
       <Route element={<AppLayoutCD />}>
         <Route path="/corte-dobra" element={<DashboardCorteDobraCompleto />} />
+        <Route path="/corte-dobra/gerencia" element={<PainelGerenteProducao />} />
         <Route path="/corte-dobra/producao" element={<ProducaoCD />} />
         <Route path="/corte-dobra/bobinas" element={<BobinasCD />} />
         <Route path="/corte-dobra/chaparia" element={<Chaparia />} />

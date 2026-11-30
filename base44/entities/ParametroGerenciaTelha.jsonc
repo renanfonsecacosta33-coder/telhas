@@ -1,0 +1,286 @@
+{
+  "name": "ParametroGerenciaTelha",
+  "type": "object",
+  "properties": {
+    "unidade": {
+      "type": "string",
+      "enum": [
+        "Matriz AJL",
+        "Pinhais",
+        "Ivaiporã",
+        "Ponta Grossa",
+        "todas"
+      ],
+      "default": "Matriz AJL",
+      "description": "Unidade fabril dos parâmetros gerenciais"
+    },
+    "aco_gl_kg": {
+      "type": "number",
+      "default": 7.2,
+      "minimum": 0,
+      "description": "Custo base do aço Galvalume (R$/kg sem IPI)"
+    },
+    "aco_gv_kg": {
+      "type": "number",
+      "default": 7.1,
+      "minimum": 0,
+      "description": "Custo base do aço Galvanizado (R$/kg sem IPI)"
+    },
+    "aco_pp_kg": {
+      "type": "number",
+      "default": 8.65,
+      "minimum": 0,
+      "description": "Custo base do aço Pré-Pintado (R$/kg sem IPI)"
+    },
+    "ipi_aco_pct": {
+      "type": "number",
+      "default": 3.25,
+      "minimum": 0,
+      "description": "Alíquota de IPI sobre bobina de aço (%)"
+    },
+    "espessura_padrao_mm": {
+      "type": "number",
+      "default": 0.43,
+      "minimum": 0.1,
+      "description": "Espessura padrão de chapa/bobina para simulação de custos (mm)"
+    },
+    "largura_padrao_mm": {
+      "type": "number",
+      "default": 1200,
+      "minimum": 100,
+      "description": "Largura padrão de bobina para simulação de custos (mm)"
+    },
+    "cola_preco_kg": {
+      "type": "number",
+      "default": 28.0,
+      "minimum": 0,
+      "description": "Preço médio da cola PU bi-componente (R$/kg)"
+    },
+    "cola_consumo_kg_m": {
+      "type": "number",
+      "default": 0.15,
+      "minimum": 0,
+      "description": "Rendimento/consumo padrão de cola por metro colado (kg/m)"
+    },
+    "cola_fator_sanduiche": {
+      "type": "number",
+      "default": 2.0,
+      "minimum": 0,
+      "description": "Fator multiplicador de cola para telha sanduíche (dupla face)"
+    },
+    "eps_30mm_m": {
+      "type": "number",
+      "default": 13.5,
+      "minimum": 0,
+      "description": "Custo do EPS 30mm por metro linear (R$/m)"
+    },
+    "eps_50mm_m": {
+      "type": "number",
+      "default": 19.5,
+      "minimum": 0,
+      "description": "Custo do EPS 50mm por metro linear (R$/m)"
+    },
+    "eps_bandeja_m": {
+      "type": "number",
+      "default": 14.5,
+      "minimum": 0,
+      "description": "Custo da placa/bandeja de EPS para Forro por metro linear (R$/m)"
+    },
+    "filme_preco_m": {
+      "type": "number",
+      "default": 1.8,
+      "minimum": 0,
+      "description": "Custo de filme/acabamento inferior por metro linear (R$/m)"
+    },
+    "operacional_hora": {
+      "type": "number",
+      "default": 60.0,
+      "minimum": 0,
+      "description": "Custo operacional/mão de obra/energia por hora em telhas (R$/h)"
+    },
+    "operacional_metro": {
+      "type": "number",
+      "default": 0.85,
+      "minimum": 0,
+      "description": "Custo operacional/energia/mão de obra por metro produzido (R$/m)"
+    },
+    "custo_hora_maquina_cd": {
+      "type": "number",
+      "default": 85.0,
+      "minimum": 0,
+      "description": "Custo hora máquina no Barracão de Corte & Dobra (R$/h)"
+    },
+    "custo_operacional_retrabalho_kg": {
+      "type": "number",
+      "default": 0.85,
+      "minimum": 0,
+      "description": "Custo operacional médio por kg de retrabalho (R$/kg)"
+    },
+    "venda_tp40_m": {
+      "type": "number",
+      "default": 46.0,
+      "minimum": 0,
+      "description": "Preço médio de venda de referência TP40 (R$/m)"
+    },
+    "venda_tp25_m": {
+      "type": "number",
+      "default": 44.0,
+      "minimum": 0,
+      "description": "Preço médio de venda de referência TP25 (R$/m)"
+    },
+    "venda_sanduiche_m": {
+      "type": "number",
+      "default": 98.0,
+      "minimum": 0,
+      "description": "Preço médio de venda de referência Telha Sanduíche (R$/m)"
+    },
+    "venda_forro_m": {
+      "type": "number",
+      "default": 78.0,
+      "minimum": 0,
+      "description": "Preço médio de venda de referência Telha Forro (R$/m)"
+    },
+    "meta_diaria_telhas_m": {
+      "type": "number",
+      "default": 3000,
+      "minimum": 0,
+      "description": "Meta diária de produção da Fábrica de Telhas (m)"
+    },
+    "meta_diaria_cd_ton": {
+      "type": "number",
+      "default": 10.0,
+      "minimum": 0,
+      "description": "Meta diária de produção do Centro de Corte & Dobra (toneladas)"
+    },
+    "oee_telhas_m_hora": {
+      "type": "number",
+      "default": 360,
+      "minimum": 0,
+      "description": "Taxa nominal ideal para OEE de Telhas (m/h)"
+    },
+    "oee_cd_ton_hora": {
+      "type": "number",
+      "default": 1.5,
+      "minimum": 0,
+      "description": "Taxa nominal ideal para OEE de Corte & Dobra (ton/h)"
+    },
+    "preco_sucata_carbono_kg": {
+      "type": "number",
+      "default": 0.85,
+      "minimum": 0,
+      "description": "Preço médio de venda de sucata Aço Carbono (R$/kg)"
+    },
+    "preco_sucata_galvalume_kg": {
+      "type": "number",
+      "default": 0.75,
+      "minimum": 0,
+      "description": "Preço médio de venda de sucata Galvalume/Galvanizado (R$/kg)"
+    },
+    "preco_sucata_prepintado_kg": {
+      "type": "number",
+      "default": 0.65,
+      "minimum": 0,
+      "description": "Preço médio de venda de sucata Pré-Pintado (R$/kg)"
+    },
+    "preco_sucata_mista_kg": {
+      "type": "number",
+      "default": 0.6,
+      "minimum": 0,
+      "description": "Preço médio de venda de sucata Mista (R$/kg)"
+    },
+    "modelos_config_json": {
+      "type": "string",
+      "description": "JSON opcional com overrides de composição por modelo (TP40, TP25, Sanduíche, Forro)"
+    },
+    "atualizado_por": {
+      "type": "string",
+      "description": "Usuário responsável pela última atualização"
+    },
+    "atualizado_em": {
+      "type": "string",
+      "description": "Timestamp ISO da última atualização"
+    },
+    "observacoes": {
+      "type": "string",
+      "description": "Observações gerenciais sobre premissas de custo"
+    }
+  },
+  "required": [
+    "unidade"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "super_admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "gestor"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "encarregado"
+          }
+        }
+      ]
+    },
+    "read": null,
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "super_admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "gestor"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "encarregado"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "super_admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "gestor"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "encarregado"
+          }
+        }
+      ]
+    }
+  }
+}

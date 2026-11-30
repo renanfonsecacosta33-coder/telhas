@@ -1,0 +1,194 @@
+{
+  "name": "CacambaSucata",
+  "type": "object",
+  "properties": {
+    "unidade": {
+      "type": "string",
+      "enum": [
+        "Matriz AJL",
+        "Pinhais",
+        "Ivaiporã",
+        "Ponta Grossa"
+      ],
+      "default": "Matriz AJL",
+      "description": "Unidade onde a caçamba está alocada"
+    },
+    "codigo": {
+      "type": "string",
+      "description": "Código identificador da caçamba (ex: CAC-TEL-01)"
+    },
+    "nome": {
+      "type": "string",
+      "description": "Nome/descrição operacional da caçamba"
+    },
+    "fabrica": {
+      "type": "string",
+      "enum": [
+        "telhas",
+        "corte_dobra",
+        "ambas"
+      ],
+      "default": "telhas",
+      "description": "Fábrica atendida pela caçamba"
+    },
+    "tipo_sucata": {
+      "type": "string",
+      "enum": [
+        "Galvalume/Galvanizado",
+        "Aço Carbono FF/FQ",
+        "Pré-Pintado",
+        "Mista",
+        "Cavaco/Refilo"
+      ],
+      "default": "Galvalume/Galvanizado",
+      "description": "Classificação de sucata segregada na caçamba"
+    },
+    "capacidade_max_kg": {
+      "type": "number",
+      "default": 5000,
+      "minimum": 1,
+      "description": "Capacidade máxima nominal da caçamba em kg"
+    },
+    "peso_estimado_kg": {
+      "type": "number",
+      "default": 0,
+      "minimum": 0,
+      "description": "Peso estimado acumulado na caçamba em kg"
+    },
+    "preco_venda_kg": {
+      "type": "number",
+      "default": 0.75,
+      "minimum": 0,
+      "description": "Preço de referência por kg na venda desta sucata (R$/kg)"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "em_operacao",
+        "troca_solicitada",
+        "aguardando_pesagem",
+        "retirada",
+        "manutencao"
+      ],
+      "default": "em_operacao",
+      "description": "Status operacional atual da caçamba"
+    },
+    "localizacao": {
+      "type": "string",
+      "description": "Baia ou setor físico da caçamba"
+    },
+    "solicitado_troca_por": {
+      "type": "string",
+      "description": "Responsável que solicitou a troca"
+    },
+    "solicitado_troca_em": {
+      "type": "string",
+      "description": "Timestamp ISO da solicitação de troca"
+    },
+    "ultima_retirada_em": {
+      "type": "string",
+      "description": "Timestamp ISO da última retirada/pesagem"
+    },
+    "observacoes": {
+      "type": "string",
+      "description": "Observações operacionais"
+    }
+  },
+  "required": [
+    "unidade",
+    "codigo",
+    "fabrica",
+    "capacidade_max_kg"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "super_admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "gestor"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "encarregado"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "operador"
+          }
+        }
+      ]
+    },
+    "read": null,
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "super_admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "gestor"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "encarregado"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "operador"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "super_admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "gestor"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "encarregado"
+          }
+        }
+      ]
+    }
+  }
+}

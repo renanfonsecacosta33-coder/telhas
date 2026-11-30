@@ -5,7 +5,7 @@ import { base44 } from "@/api/base44Client";
 import {
   LayoutDashboard, Circle, Snowflake, Package, Menu, X, ChevronRight, ChevronLeft,
   Factory, Settings, Droplets, Wrench, Layers, Box, ShoppingCart,
-  Truck, BarChart2, FileText, Tag, Archive, Zap, Users, LogOut, Cog, FlaskConical, ArrowLeftRight, Map, BookmarkPlus, Scissors, Home
+  Truck, BarChart2, FileText, Tag, Archive, Zap, Users, LogOut, Cog, FlaskConical, ArrowLeftRight, Map, BookmarkPlus, Scissors, Home, ShieldCheck
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usuarioTemPermissaoAba } from "@/lib/permissoesAbas";
@@ -18,6 +18,7 @@ const ICON_MAP = {
 
 const FIXED_NAV = [
   { path: "/", label: "Dashboard", icon: LayoutDashboard },
+  { path: "/gerencia-producao", label: "Gerência Produção", icon: ShieldCheck },
   { path: "/producao", label: "Produção", icon: Factory },
   { path: "/bobinas", label: "Bobinas", icon: Circle },
   { path: "/isopor", label: "Estoque Isopor", icon: Snowflake },

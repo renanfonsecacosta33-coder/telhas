@@ -10,6 +10,7 @@ export const ESTRUTURA_ABAS_APLICATIVOS = [
     appNome: "🏗️ Barracão Telhas",
     abas: [
       { id: "telhas_dashboard", label: "Dashboard / Início", path: "/" },
+      { id: "gerencia_producao", label: "Gerência de Produção (V2 SCRAP)", path: "/gerencia-producao" },
       { id: "telhas_producao", label: "Produção Geral", path: "/producao" },
       { id: "telhas_bobinas", label: "Bobinas", path: "/bobinas" },
       { id: "telhas_isopor", label: "Estoque Isopor (EPS)", path: "/isopor" },
@@ -23,6 +24,7 @@ export const ESTRUTURA_ABAS_APLICATIVOS = [
     appNome: "✂️ Barracão Corte & Dobra",
     abas: [
       { id: "cd_dashboard", label: "Dashboard", path: "/corte-dobra" },
+      { id: "cd_gerencia", label: "Gerência de Produção (V2 SCRAP)", path: "/gerencia-producao" },
       { id: "cd_catalogo", label: "Catálogo", path: "/corte-dobra/catalogo" },
       { id: "cd_desenvolvimento", label: "Desenvolvimento", path: "/corte-dobra/desenvolvimento" },
       { id: "cd_producao", label: "Produção Geral", path: "/corte-dobra/producao" },

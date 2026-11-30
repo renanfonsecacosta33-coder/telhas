@@ -1,0 +1,231 @@
+{
+  "name": "ManutencaoFerramenta",
+  "type": "object",
+  "properties": {
+    "unidade": {
+      "type": "string",
+      "enum": [
+        "Matriz AJL",
+        "Pinhais",
+        "Ivaiporã",
+        "Ponta Grossa"
+      ],
+      "default": "Matriz AJL",
+      "description": "Unidade onde o equipamento está instalado"
+    },
+    "fabrica": {
+      "type": "string",
+      "enum": [
+        "telhas",
+        "corte_dobra",
+        "ambas"
+      ],
+      "default": "corte_dobra",
+      "description": "Fábrica do equipamento/ferramenta"
+    },
+    "maquina": {
+      "type": "string",
+      "description": "Máquina associada (ex: GUILHOTINA, DOBRADEIRA 6M, TP40)"
+    },
+    "ferramenta": {
+      "type": "string",
+      "description": "Nome da ferramenta/componente (ex: Navalha Inferior 6m)"
+    },
+    "tipo": {
+      "type": "string",
+      "enum": [
+        "afiacao_navalha",
+        "manutencao_preventiva",
+        "manutencao_corretiva",
+        "calibracao",
+        "troca_ferramenta"
+      ],
+      "default": "afiacao_navalha",
+      "description": "Tipo de controle preventivo ou afiação"
+    },
+    "criterio_controle": {
+      "type": "string",
+      "enum": [
+        "dias",
+        "uso",
+        "hibrido"
+      ],
+      "default": "hibrido",
+      "description": "Critério de vencimento: por dias, por uso acumulado ou híbrido"
+    },
+    "unidade_uso": {
+      "type": "string",
+      "enum": [
+        "toneladas",
+        "metros",
+        "cortes",
+        "horas"
+      ],
+      "default": "toneladas",
+      "description": "Unidade de medida do indicador de uso"
+    },
+    "intervalo_dias": {
+      "type": "number",
+      "default": 30,
+      "minimum": 1,
+      "description": "Intervalo máximo em dias entre execuções"
+    },
+    "intervalo_uso": {
+      "type": "number",
+      "default": 50,
+      "minimum": 0,
+      "description": "Intervalo máximo de uso entre execuções"
+    },
+    "uso_ultima_execucao": {
+      "type": "number",
+      "default": 0,
+      "minimum": 0,
+      "description": "Uso acumulado na última manutenção/afiação"
+    },
+    "uso_atual": {
+      "type": "number",
+      "default": 0,
+      "minimum": 0,
+      "description": "Uso acumulado atual"
+    },
+    "data_ultima_execucao": {
+      "type": "string",
+      "format": "date",
+      "description": "Data da última execução (YYYY-MM-DD)"
+    },
+    "data_proxima_prevista": {
+      "type": "string",
+      "format": "date",
+      "description": "Data prevista da próxima manutenção/afiação (YYYY-MM-DD)"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "em_dia",
+        "atencao",
+        "vencida",
+        "em_manutencao"
+      ],
+      "default": "em_dia",
+      "description": "Situação atual da manutenção/ferramenta"
+    },
+    "fornecedor_afiacao": {
+      "type": "string",
+      "description": "Fornecedor/oficina de afiação ou manutenção"
+    },
+    "custo_ultima_r": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Custo da última execução em R$"
+    },
+    "responsavel": {
+      "type": "string",
+      "description": "Responsável técnico"
+    },
+    "historico_json": {
+      "type": "string",
+      "description": "Histórico JSON de execuções anteriores"
+    },
+    "observacoes": {
+      "type": "string",
+      "description": "Observações técnicas"
+    }
+  },
+  "required": [
+    "unidade",
+    "maquina",
+    "ferramenta",
+    "tipo"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "super_admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "gestor"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "encarregado"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "operador"
+          }
+        }
+      ]
+    },
+    "read": null,
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "super_admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "gestor"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "encarregado"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "operador"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "super_admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "gestor"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "encarregado"
+          }
+        }
+      ]
+    }
+  }
+}

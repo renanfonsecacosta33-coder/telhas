@@ -1,0 +1,235 @@
+{
+  "name": "MovimentacaoSucata",
+  "type": "object",
+  "properties": {
+    "unidade": {
+      "type": "string",
+      "enum": [
+        "Matriz AJL",
+        "Pinhais",
+        "Ivaiporã",
+        "Ponta Grossa"
+      ],
+      "default": "Matriz AJL",
+      "description": "Unidade produtora"
+    },
+    "data": {
+      "type": "string",
+      "format": "date",
+      "description": "Data da movimentação (YYYY-MM-DD)"
+    },
+    "tipo_movimentacao": {
+      "type": "string",
+      "enum": [
+        "deposito_sucata",
+        "solicitacao_troca",
+        "ticket_pesagem",
+        "descarte_cd",
+        "ajuste"
+      ],
+      "default": "deposito_sucata",
+      "description": "Tipo do evento de movimentação de sucata"
+    },
+    "fabrica": {
+      "type": "string",
+      "enum": [
+        "telhas",
+        "corte_dobra"
+      ],
+      "default": "corte_dobra",
+      "description": "Fábrica de origem"
+    },
+    "cacamba_id": {
+      "type": "string",
+      "description": "ID da caçamba relacionada"
+    },
+    "cacamba_codigo": {
+      "type": "string",
+      "description": "Código da caçamba relacionada"
+    },
+    "tipo_sucata": {
+      "type": "string",
+      "description": "Tipo de sucata movimentada"
+    },
+    "ordem_id": {
+      "type": "string",
+      "description": "ID da ordem de produção ou corte/dobra associada"
+    },
+    "motivo": {
+      "type": "string",
+      "description": "Motivo do descarte ou ajuste"
+    },
+    "origem_referencia": {
+      "type": "string",
+      "description": "Referência de origem (ordem, pedido, lote)"
+    },
+    "peso_estimado_kg": {
+      "type": "number",
+      "default": 0,
+      "description": "Peso estimado em kg"
+    },
+    "peso_bruto_kg": {
+      "type": "number",
+      "description": "Peso bruto registrado na balança (kg)"
+    },
+    "tara_kg": {
+      "type": "number",
+      "description": "Tara do caminhão/caçamba na balança (kg)"
+    },
+    "peso_real_kg": {
+      "type": "number",
+      "description": "Peso líquido real apurado na balança (kg)"
+    },
+    "divergencia_kg": {
+      "type": "number",
+      "description": "Diferença (peso real - peso estimado) em kg"
+    },
+    "divergencia_pct": {
+      "type": "number",
+      "description": "Percentual de divergência sobre a estimativa (%)"
+    },
+    "status_conciliacao": {
+      "type": "string",
+      "enum": [
+        "pendente",
+        "conciliado",
+        "divergente",
+        "sem_estimativa"
+      ],
+      "default": "pendente",
+      "description": "Status de conciliação do ticket de balança"
+    },
+    "numero_ticket": {
+      "type": "string",
+      "description": "Número do ticket de pesagem"
+    },
+    "comprador": {
+      "type": "string",
+      "description": "Sucateiro / comprador da carga"
+    },
+    "preco_venda_kg": {
+      "type": "number",
+      "description": "Preço efetivo de venda por kg (R$/kg)"
+    },
+    "receita_recuperada_r": {
+      "type": "number",
+      "description": "Receita total recuperada com venda de sucata (R$)"
+    },
+    "custo_materia_prima_kg": {
+      "type": "number",
+      "description": "Custo original médio da matéria-prima por kg (R$/kg)"
+    },
+    "justificativa_divergencia": {
+      "type": "string",
+      "description": "Justificativa caso a divergência exceda a tolerância"
+    },
+    "foto_ticket_url": {
+      "type": "string",
+      "description": "URL da foto/comprovante do ticket"
+    },
+    "responsavel": {
+      "type": "string",
+      "description": "Usuário responsável pelo registro"
+    },
+    "observacoes": {
+      "type": "string",
+      "description": "Observações adicionais"
+    }
+  },
+  "required": [
+    "unidade",
+    "data",
+    "tipo_movimentacao"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "super_admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "gestor"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "encarregado"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "operador"
+          }
+        }
+      ]
+    },
+    "read": null,
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "super_admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "gestor"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "encarregado"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "operador"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "super_admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "gestor"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "encarregado"
+          }
+        }
+      ]
+    }
+  }
+}

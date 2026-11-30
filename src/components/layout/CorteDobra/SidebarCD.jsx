@@ -13,6 +13,7 @@ import { ehIvaipora } from "@/lib/maquinasPorFilial";
 
 const NAV = [
   { path: "/corte-dobra", label: "Dashboard", icon: LayoutDashboard },
+  { path: "/gerencia-producao", label: "Gerência Produção", icon: ShieldCheck },
   { path: "/corte-dobra/desenvolvimento", label: "Desenvolvimento", icon: Calculator },
   { path: "/corte-dobra/producao", label: "Produção Geral", icon: Factory },
   { path: "/corte-dobra/calculos", label: "Cálculos", icon: FlaskConical },
