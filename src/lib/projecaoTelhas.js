@@ -123,18 +123,23 @@ export function calcularRitmo(pedidosFinalizados = [], opcoes = {}) {
   const diasUteis = Math.max(1, contarDiasUteis(inicioISO, hoje));
   const dias7 = ultimosDiasUteis(hoje, 7);
   const metros7 = dias7.reduce((total, dia) => total + (metrosPorData[dia] || 0), 0);
+  // Base do ritmo: metros totais divididos pelos dias úteis em que realmente se trabalhou
+  // (nunca o pior dia nem dias parados entrando na conta).
+  const diasTrabalhados = Math.max(1, Object.keys(metrosPorData).length);
+  const diasTrabalhadosColagem = Math.max(1, Object.keys(colagemPorData).length);
 
-  // Fluxo real de cada máquina: metros por dia útil e por hora de jornada.
+  // Fluxo real de cada máquina: metros por dia trabalhado e por hora de jornada.
   const maquinas = {};
   Object.entries(maquinaPorData).forEach(([nome, porData]) => {
     const total = Object.values(porData).reduce((soma, v) => soma + v, 0);
-    const metrosDia = total / diasUteis;
+    const dias = Math.max(1, Object.keys(porData).length);
+    const metrosDia = total / dias;
     maquinas[nome] = {
       nome,
       metros: total,
-      metrosPorDiaUtil: metrosDia,
+      metrosPorDiaTrabalhado: metrosDia,
       metrosPorHora: metrosDia / HORAS_POR_DIA_UTIL,
-      diasComProducao: Object.keys(porData).length,
+      diasComProducao: dias,
       capacidade: mediaMelhoresDias(porData),
     };
   });
@@ -150,14 +155,20 @@ export function calcularRitmo(pedidosFinalizados = [], opcoes = {}) {
     diasComRegistro: Object.keys(metrosPorData).length,
     ops,
     metros,
+    diasTrabalhados,
+    diasTrabalhadosColagem,
+    metrosPorDiaTrabalhado: metros / diasTrabalhados,
+    metrosPorHora: metros / diasTrabalhados / HORAS_POR_DIA_UTIL,
     metrosPorDiaUtil: metros / diasUteis,
     metrosPorDiaCorrido: metros / janelaDias,
     opsPorDiaUtil: ops / diasUteis,
     metrosColagem,
     opsColagem,
+    colagemPorDiaTrabalhado: metrosColagem / diasTrabalhadosColagem,
+    colagemPorHora: metrosColagem / diasTrabalhadosColagem / HORAS_POR_DIA_UTIL,
     colagemPorDiaUtil: metrosColagem / diasUteis,
     opsColagemPorDia: opsColagem / diasUteis,
-    ritmo7: metros7 / dias7.length,
+    ritmo7: metros7 / Math.max(1, dias7.filter((dia) => (metrosPorData[dia] || 0) > 0).length),
     diasComColagem: Object.keys(colagemPorData).length,
     // Capacidade = média dos melhores 20% dos dias com produção daquela etapa.
     capacidadePerfilagem: mediaMelhoresDias(metrosPorData),
@@ -236,12 +247,12 @@ export function projetarConclusao({
  */
 export function projetarFilaPorMaquina(porModelo = [], ritmo = {}, hoje = hojeLocalISO()) {
   const mapa = ritmo.maquinas || {};
-  const ritmoFabrica = Number(ritmo.metrosPorDiaUtil) || 0;
+  const ritmoFabrica = Number(ritmo.metrosPorDiaTrabalhado) || 0;
   const filaPorMaquina = {};
   const linhas = (porModelo || []).map((m) => {
     const nome = maquinaDoModelo(m.label) || "OUTRAS";
     const base = mapa[nome];
-    const metrosDia = base && base.metrosPorDiaUtil > 0 ? base.metrosPorDiaUtil : ritmoFabrica;
+    const metrosDia = base && base.metrosPorDiaTrabalhado > 0 ? base.metrosPorDiaTrabalhado : ritmoFabrica;
     filaPorMaquina[nome] = (filaPorMaquina[nome] || 0) + (Number(m.metros) || 0);
     const dias = metrosDia > 0 ? Math.ceil(filaPorMaquina[nome] / metrosDia) : null;
     return {
@@ -257,7 +268,7 @@ export function projetarFilaPorMaquina(porModelo = [], ritmo = {}, hoje = hojeLo
   const maquinas = Object.entries(filaPorMaquina)
     .map(([nome, metros]) => {
       const base = mapa[nome];
-      const metrosDia = base && base.metrosPorDiaUtil > 0 ? base.metrosPorDiaUtil : ritmoFabrica;
+      const metrosDia = base && base.metrosPorDiaTrabalhado > 0 ? base.metrosPorDiaTrabalhado : ritmoFabrica;
       const dias = metrosDia > 0 ? Math.ceil(metros / metrosDia) : null;
       return {
         nome,
