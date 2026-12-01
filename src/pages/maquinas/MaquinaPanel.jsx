@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Circle, ChevronLeft, ChevronRight, ChevronDown, CheckCircle2, ArrowLeft, BarChart2, Plus, Trash2, Edit3, Search, X, Calendar, Filter, History, FileText, AlertTriangle, RefreshCw, Palette, Layers, Truck, GitBranch, Target, Timer, Check } from "lucide-react";
+import { Circle, ChevronLeft, ChevronRight, ChevronDown, CheckCircle2, ArrowLeft, BarChart2, Plus, Trash2, Edit3, Search, X, Calendar, Filter, History, FileText, AlertTriangle, RefreshCw, Palette, Layers, Truck, GitBranch, Target, Timer, Check, MapPin } from "lucide-react";
 import { format, addDays, subDays, isToday } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { toast } from "sonner";
@@ -45,6 +45,7 @@ import FilaPagination from "@/components/pcp/FilaPagination";
 import { sincronizarStatusOpPcp } from "@/lib/sincronizarOpPcpSeguro";
 import { validarTransicaoStatus } from "@/lib/travaStatusDefinitivo";
 import { gravarComConfirmacao } from "@/lib/gravarComConfirmacao";
+import PedidoLocalizadorAviso from "@/components/maquinas/PedidoLocalizadorAviso";
 import SenhaGestorDialog from "@/components/pcp/SenhaGestorDialog";
 import { isTelhaBandeja } from "@/lib/bandejaHelper";
 import PedidoMiniCard from "@/components/producao/PedidoMiniCard";
@@ -154,7 +155,7 @@ export default function MaquinaPanel({ maquina }) {
   const [guiaModalOpen, setGuiaModalOpen] = useState(false);
 
   const queryClient = useQueryClient();
-  const { filialAtiva } = useFilial();
+  const { filialAtiva, trocarFilial, filiaisPermitidas = [] } = useFilial();
 
 
 
@@ -1360,6 +1361,9 @@ export default function MaquinaPanel({ maquina }) {
           <div>
             <p className="text-sm opacity-75 font-medium uppercase tracking-wide">Painel da Máquina</p>
             <h1 className="text-3xl font-black mt-1">{maquina}</h1>
+            <p className="text-xs font-bold mt-1 inline-flex items-center gap-1.5 rounded-md bg-white/20 px-2 py-1">
+              <MapPin className="w-3 h-3" /> Filial: {filialAtiva}
+            </p>
           </div>
           <div className="bg-white/10 backdrop-blur-xs rounded-xl p-1.5 border border-white/20">
             <StatusRedeBadge className="bg-white/20 text-white border-white/30" />
@@ -1571,7 +1575,7 @@ export default function MaquinaPanel({ maquina }) {
             <span>
               {ordenados.length === 0 ? (
                 <span className="text-amber-600 dark:text-amber-400 font-medium">
-                  Nenhum pedido encontrado para &ldquo;{termoBusca}&rdquo;
+                  Nenhum pedido na {maquina} da filial {filialAtiva} para &ldquo;{termoBusca}&rdquo;
                 </span>
               ) : (
                 <span>
@@ -1587,6 +1591,17 @@ export default function MaquinaPanel({ maquina }) {
               Limpar busca
             </button>
           </div>
+        )}
+
+        {termoBusca.trim() && ordenados.length === 0 && (
+          <PedidoLocalizadorAviso
+            termo={termoBusca}
+            maquina={maquina}
+            filialAtiva={filialAtiva}
+            filiaisPermitidas={filiaisPermitidas}
+            onTrocarFilial={trocarFilial}
+            onIrParaDia={(dia) => dia && setSelectedDay(dia)}
+          />
         )}
 
         {/* Filtros em 2 Linhas: TIPO DE BOBINA e COR DE BOBINA */}
@@ -1762,7 +1777,7 @@ export default function MaquinaPanel({ maquina }) {
             </p>
             <p className="text-sm text-muted-foreground mt-1 max-w-md">
               {termoBusca.trim()
-                ? `Nenhum pedido na máquina ${maquina} corresponde a "${termoBusca}". Verifique o número ou o cliente.`
+                ? `Nenhum pedido na máquina ${maquina} da filial ${filialAtiva} corresponde a "${termoBusca}". Confira a filial ativa ou o dia selecionado.`
                 : diasComPedidos.length > 0
                 ? "Navegue nos dias acima para ver pedidos de outros dias"
                 : "Quando o admin cadastrar pedidos para esta máquina, eles aparecerão aqui"}
