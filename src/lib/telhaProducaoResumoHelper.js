@@ -126,7 +126,9 @@ export function resumirTelhasAProduzir({ pedidos = [], pedidosOdoo = [], bobinas
     // Aguardando colagem = telha ja perfilada: pertence ao card "Telhas a Colar", nao a "Telhas a Produzir".
     if (p.status === "finalizado" || p.status === "cancelado" || p.status === "aguardando_colagem") return;
 
-    const texto = `${p.produto || ""} ${p.modelo || ""}`;
+    // item_produto traz o nome real do produto Odoo (ex: "Bobininha 0,43 Pre Pintada"),
+    // que é onde a origem pré-pintada aparece — produto/modelo sozinhos só dizem "BOBININHA".
+    const texto = `${p.produto || ""} ${p.modelo || ""} ${p.item_produto || ""}`;
     const metros = calcularMetrosPedido(p);
     if (metros <= 0) return;
 
