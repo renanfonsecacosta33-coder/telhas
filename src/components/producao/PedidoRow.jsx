@@ -261,15 +261,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
   const intervalRef = useRef(null);
   const cameraFinalizacaoInputRef = useRef(null);
 
-  // Aciona a câmera traseira do tablet automaticamente ao abrir a tela de finalização de metragem
-  useEffect(() => {
-    if (metragemDialog && !fotoFinalizacaoUrl) {
-      const timer = setTimeout(() => {
-        cameraFinalizacaoInputRef.current?.click();
-      }, 300);
-      return () => clearTimeout(timer);
-    }
-  }, [metragemDialog, fotoFinalizacaoUrl]);
+  // A foto deixou de ser obrigatória: a câmera não abre mais sozinha ao finalizar.
 
   const queryClient = useQueryClient();
 
@@ -1468,19 +1460,19 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
       alert("Informe a metragem real (maior que 0)");
       return;
     }
-    // A foto pode ainda estar subindo: o await abaixo espera o envio terminar
+    // A foto é OPCIONAL: espera o envio por no máximo 6s e segue sem ela se demorar.
+    // Um upload travado no tablet não pode mais segurar a finalização no servidor.
     let urlFinalFoto = fotoFinalizacaoUrl;
     if (uploadFotoFinalizacaoPromiseRef.current) {
       try {
-        const urlP = await uploadFotoFinalizacaoPromiseRef.current;
+        const urlP = await Promise.race([
+          uploadFotoFinalizacaoPromiseRef.current,
+          new Promise((resolve) => setTimeout(() => resolve(null), 6000)),
+        ]);
         if (urlP) urlFinalFoto = urlP;
       } catch {}
     }
-
-    if (!urlFinalFoto || urlFinalFoto.startsWith("blob:")) {
-      toast.error("A foto é obrigatória para finalizar. Tire ou anexe a foto novamente.");
-      return;
-    }
+    if (!urlFinalFoto || urlFinalFoto.startsWith("blob:")) urlFinalFoto = "";
 
     setSalvandoFinalizacao(true);
     try {
@@ -1512,7 +1504,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
           metragem_utilizada: metragemRealNum,
           inicio_producao_ts: null,
           data_finalizacao: format(new Date(), "yyyy-MM-dd"),
-          foto_finalizacao_url: urlFinalFoto,
+          foto_finalizacao_url: urlFinalFoto || null,
           operador: opFinal,
           operador_fim: opFinal,
           ...(varsFinalizadas ? { variacoes_telhas: varsFinalizadas } : {}),
@@ -1762,7 +1754,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
       metragem_planejada: metragemRealNum,
       inicio_producao_ts: null,
       data_finalizacao: novoStatus === "finalizado" ? hojeStr : undefined,
-      foto_finalizacao_url: novoStatus === "finalizado" ? urlFinalFoto : null,
+      foto_finalizacao_url: novoStatus === "finalizado" ? (urlFinalFoto || null) : null,
       operador: opFinal,
       ...(varsFinalizadas ? { variacoes_telhas: varsFinalizadas } : {}),
       ...(novoStatus === "finalizado" ? { operador_fim: opFinal } : {}),
@@ -2889,7 +2881,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
                     <Camera className="w-4 h-4 text-green-600" />
                     <span>Foto do Material Finalizado *</span>
                   </Label>
-                  <span className="text-[11px] font-bold text-red-600 uppercase">Obrigatória</span>
+                  <span className="text-[11px] font-bold text-slate-400 uppercase">Opcional</span>
                 </div>
                 {fotoFinalizacaoUrl ? (
                   <div className="relative rounded-xl overflow-hidden border-2 border-green-500 shadow-md">
@@ -2923,7 +2915,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
                             📸 Tirar foto do fardo / telhas produzidas
                           </span>
                           <span className="text-xs text-muted-foreground mt-0.5 block">
-                            Comprovante obrigatório para controle de qualidade e expedição
+                            Se quiser, anexe a foto do fardo para o controle de qualidade
                           </span>
                         </div>
                       </>
@@ -2949,9 +2941,9 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
               <Button variant="outline" disabled={salvandoFinalizacao} onClick={() => setMetragemDialog(false)}>Cancelar</Button>
               <Button
                 onClick={confirmarFinalizacao}
-                disabled={salvandoFinalizacao || !metragemReal || Number(metragemReal) <= 0 || !fotoFinalizacaoUrl}
+                disabled={salvandoFinalizacao || !metragemReal || Number(metragemReal) <= 0}
                 className={`gap-1.5 font-bold ${
-                  salvandoFinalizacao || !metragemReal || Number(metragemReal) <= 0 || !fotoFinalizacaoUrl
+                  salvandoFinalizacao || !metragemReal || Number(metragemReal) <= 0
                     ? "bg-slate-200 text-slate-400 cursor-not-allowed"
                     : "bg-green-600 hover:bg-green-700 text-white shadow-sm cursor-pointer"
                 }`}

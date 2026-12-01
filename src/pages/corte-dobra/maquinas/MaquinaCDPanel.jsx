@@ -38,6 +38,7 @@ import StatusRedeBadge from "@/components/common/StatusRedeBadge";
 import { normalizarNumeroPedido } from "@/lib/normalizacaoPedidoHelper";
 import { ehMesmaMaquinaCD } from "@/lib/roteamentoCorteDobraHelper";
 import { validarTransicaoStatus } from "@/lib/travaStatusDefinitivo";
+import { gravarComConfirmacao } from "@/lib/gravarComConfirmacao";
 
 export default function MaquinaCDPanel({ maquinaId, maquinaLabel, cor }) {
   const { filialAtiva } = useFilial();
@@ -338,6 +339,11 @@ export default function MaquinaCDPanel({ maquinaId, maquinaLabel, cor }) {
       validarTransicaoStatus(ordensDaMaquina.find(o => o.id === id) || null, payloadLimpo, { reaberturaAutorizada });
       if (typeof payloadLimpo.prioridade_nivel === "string") {
         payloadLimpo.prioridade_nivel = normalizarPrioridadeNivelNumerico(payloadLimpo.prioridade_nivel, payloadLimpo.tipo_prioridade);
+      }
+      // FINALIZAÇÃO CONFIRMADA: relê a ordem no servidor e grava de novo se preciso,
+      // para a OP nunca voltar para a fila depois de um refresh do tablet.
+      if (String(payloadLimpo.status || "").toLowerCase() === "finalizado") {
+        return await gravarComConfirmacao("OrdemMaquinaCD", id, payloadLimpo);
       }
       return await base44.entities.OrdemMaquinaCD.update(id, payloadLimpo);
     },

@@ -44,6 +44,7 @@ import useFilaPaginada from "@/hooks/useFilaPaginada";
 import FilaPagination from "@/components/pcp/FilaPagination";
 import { sincronizarStatusOpPcp } from "@/lib/sincronizarOpPcpSeguro";
 import { validarTransicaoStatus } from "@/lib/travaStatusDefinitivo";
+import { gravarComConfirmacao } from "@/lib/gravarComConfirmacao";
 import SenhaGestorDialog from "@/components/pcp/SenhaGestorDialog";
 import { isTelhaBandeja } from "@/lib/bandejaHelper";
 import PedidoMiniCard from "@/components/producao/PedidoMiniCard";
@@ -526,8 +527,12 @@ export default function MaquinaPanel({ maquina }) {
         delete payloadLimpo.prioridade_nivel;
       }
 
-      // Segunda tentativa: quando a API está sob carga a primeira gravação pode ser
-      // recusada, e aí a OP continuava pendente no banco e voltava ao atualizar a tela.
+      // FINALIZAÇÃO CONFIRMADA: grava e relê a OP no servidor. Se o banco não estiver
+      // realmente finalizado, grava de novo. Sem isso a OP "voltava" ao atualizar o
+      // tablet quando a requisição era perdida no meio do caminho.
+      if (String(payloadLimpo.status || "").toLowerCase() === "finalizado") {
+        return await gravarComConfirmacao("Pedido", id, payloadLimpo);
+      }
       try {
         return await base44.entities.Pedido.update(id, payloadLimpo);
       } catch (errPrimeira) {
@@ -572,7 +577,10 @@ export default function MaquinaPanel({ maquina }) {
         if (context?.prevPedidos) {
           queryClient.setQueryData(filaMaquina.queryKey, context.prevPedidos);
         }
-        toast.error("Erro ao atualizar: " + (error?.message || ""));
+        // Finalização não confirmada: desfaz a marca local para a OP voltar na hora
+        // para a fila, em vez de sumir da tela e reaparecer depois.
+        if (variables?.data?.status === "finalizado") removerTravaFinalizacaoLocal(variables.id);
+        toast.error("Erro ao finalizar: " + (error?.message || "não foi possível gravar no servidor"));
       }
     },
     onSuccess: async (resultadoServidor, variables) => {

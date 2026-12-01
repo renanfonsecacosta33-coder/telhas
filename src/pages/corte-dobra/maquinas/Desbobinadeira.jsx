@@ -35,6 +35,7 @@ import AlertaCancelamentoPcpBanner from "@/components/maquinas/AlertaCancelament
 import StatusRedeBadge from "@/components/common/StatusRedeBadge";
 import { normalizarNumeroPedido } from "@/lib/normalizacaoPedidoHelper";
 import { validarTransicaoStatus, finalizacaoJaProcessada } from "@/lib/travaStatusDefinitivo";
+import { gravarComConfirmacao } from "@/lib/gravarComConfirmacao";
 
 export function getMaquinaOrdemDesb(ordem) {
   if (!ordem) return "DESBOBINADEIRA 01";
@@ -316,7 +317,11 @@ export default function Desbobinadeira({ maquinaPadrao = "DESBOBINADEIRA 01" }) 
       if (typeof payloadLimpo.prioridade_nivel === "string") {
         payloadLimpo.prioridade_nivel = normalizarPrioridadeNivelNumerico(payloadLimpo.prioridade_nivel, payloadLimpo.tipo_prioridade);
       }
-      const res = await base44.entities.OrdemDesbobinadeira.update(id, payloadLimpo);
+      // FINALIZAÇÃO CONFIRMADA: relê a ordem no servidor e grava de novo se preciso,
+      // para a OP nunca voltar para a fila depois de um refresh do tablet.
+      const res = String(payloadLimpo.status || "").toLowerCase() === "finalizado"
+        ? await gravarComConfirmacao("OrdemDesbobinadeira", id, payloadLimpo)
+        : await base44.entities.OrdemDesbobinadeira.update(id, payloadLimpo);
       // Se a ordem foi finalizada AGORA, aciona a criação de ChapaCD e o desconto na Bobina
       // em segundo plano. Reedições de uma OP já finalizada não repetem a baixa.
       if (data?.status === "finalizado" && !finalizacaoJaProcessada(anterior, data)) {
