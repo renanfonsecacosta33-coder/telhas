@@ -2,10 +2,8 @@ import React from "react";
 import BuscaPcpInput from "@/components/pcp/BuscaPcpInput";
 import {
   Search,
-  X,
   ChevronDown,
   Globe,
-  Calendar,
   Zap,
   Clock,
   AlertTriangle,
@@ -13,14 +11,8 @@ import {
   CheckCircle2,
   Layers,
   Truck,
-  Flame,
-  ShoppingBag,
-  User,
-  Box,
-  RotateCw,
-  AlertOctagon
+  Flame
 } from "lucide-react";
-import { formatDataBR } from "@/lib/sla";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -125,70 +117,68 @@ export default function PainelFiltrosPCP({
   // Setor
   filtroSetor,
   setFiltroSetor,
-  countsSetor,
-  // Vendedores
-  filtroVendedor,
-  setFiltroVendedor,
-  vendedoresDisponiveis = [],
-  // Estoque MP
-  filtroMaterial,
-  setFiltroMaterial,
-  statsMaterial,
-  // Prazo / SLA
-  filtroDataCampo,
-  setFiltroDataCampo,
-  filtroDataPreset,
-  setFiltroDataPreset,
-  onSelectPreset,
-  filtroDataInicio,
-  setFiltroDataInicio,
-  filtroDataFim,
-  setFiltroDataFim,
-  filtroDataAtivo,
-  onLimparFiltroData,
-  totalFiltrados
+  countsSetor
 }) {
   const tipoBuscaAtual = tiposBusca.find((t) => t.id === tipoBusca) || tiposBusca[0];
   const IconeTipoBusca = tipoBuscaAtual.icon;
 
-  const PRESETS_DATA = [
-    { id: "todas", label: "Todas" },
-    { id: "hoje", label: "Hoje" },
-    { id: "amanha", label: "Amanhã" },
-    { id: "semana", label: "Próx. 7 Dias" }
-  ];
-
-  const temAtrasados = (stats?.atrasados || 0) > 0;
-
   return (
     <aside className="w-full lg:fixed lg:top-[57px] lg:bottom-0 lg:left-0 lg:z-20 lg:w-60 shrink-0 bg-slate-900 text-slate-300 px-3.5 py-4 lg:overflow-y-auto flex flex-col text-[13px] font-medium no-scrollbar select-none">
       
-      {/* 1. FILIAIS */}
+      {/* 1. FILIAIS (dropdown) */}
       <Sec label="Filiais" icon={Globe}>
-        {temAcessoGlobalCentrais && (
-          <Opt
-            on={lojaSelecionada === "todas"}
-            onClick={() => onMudarLoja("todas")}
-            badge={statsLoja.todas}
-          >
-            Todas as Centrais
-          </Opt>
-        )}
-        {filiaisPcpExibidas.map((f) => (
-          <Opt
-            key={f.id}
-            on={lojaSelecionada === f.id}
-            onClick={() => onMudarLoja(f.id)}
-            badge={statsLoja[f.id] || 0}
-          >
-            {f.label}
-          </Opt>
-        ))}
-        <p className="text-[10.5px] text-slate-500 px-1 pt-1 leading-tight">
-          Filial: <span className="text-slate-300 font-semibold">
-            {lojaSelecionada === "todas" ? "Visão Global (Todas)" : lojaSelecionada}
-          </span>
-        </p>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className="flex items-center justify-between gap-2 w-full px-2.5 py-2 rounded-lg bg-slate-800 border border-slate-700 text-white text-[12.5px] font-bold hover:bg-slate-700 hover:border-slate-600 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-400"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <Globe className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                <span className="truncate">
+                  {lojaSelecionada === "todas"
+                    ? "Todas as Centrais"
+                    : filiaisPcpExibidas.find((f) => f.id === lojaSelecionada)?.label || lojaSelecionada}
+                </span>
+              </span>
+              <span className="flex items-center gap-1.5 shrink-0">
+                <span className="tabular-nums text-xs px-2 py-0.5 rounded font-black bg-blue-600 text-white">
+                  {lojaSelecionada === "todas" ? statsLoja.todas : statsLoja[lojaSelecionada] || 0}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+              </span>
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-56 p-1 bg-slate-900 border-slate-800 text-white">
+            {temAcessoGlobalCentrais && (
+              <DropdownMenuItem
+                onClick={() => onMudarLoja("todas")}
+                className={`flex items-center justify-between cursor-pointer text-xs rounded-md py-1.5 px-2 font-medium ${
+                  lojaSelecionada === "todas" ? "bg-blue-600 text-white font-bold" : "text-slate-200 hover:bg-slate-800"
+                }`}
+              >
+                <span>Todas as Centrais</span>
+                <span className="text-[10px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-slate-800">
+                  {statsLoja.todas}
+                </span>
+              </DropdownMenuItem>
+            )}
+            {filiaisPcpExibidas.map((f) => (
+              <DropdownMenuItem
+                key={f.id}
+                onClick={() => onMudarLoja(f.id)}
+                className={`flex items-center justify-between cursor-pointer text-xs rounded-md py-1.5 px-2 font-medium ${
+                  lojaSelecionada === f.id ? "bg-blue-600 text-white font-bold" : "text-slate-200 hover:bg-slate-800"
+                }`}
+              >
+                <span className="truncate">{f.label}</span>
+                <span className="text-[10px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-slate-800">
+                  {statsLoja[f.id] || 0}
+                </span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </Sec>
 
       {/* 2. BUSCA */}
@@ -263,106 +253,7 @@ export default function PainelFiltrosPCP({
         )}
       </Sec>
 
-      {/* 3. PRAZOS & SLA (URGÊNCIA NO TOPO) */}
-      <Sec label="Prazos & SLA" icon={Calendar}>
-        <div className="grid grid-cols-2 gap-1 mb-1.5">
-          {PRESETS_DATA.map((p) => {
-            const on = filtroDataPreset === p.id;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => onSelectPreset(p.id)}
-                className={`px-2 py-1.5 rounded-md text-[11.5px] font-bold transition-all text-center border ${
-                  on
-                    ? "bg-blue-600 border-blue-400 text-white shadow-sm"
-                    : "bg-slate-800/80 border-slate-700/70 text-slate-300 hover:bg-slate-700 hover:text-white"
-                }`}
-              >
-                {p.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Botão Especial Atrasados (com alerta piscante se houver) */}
-        <button
-          type="button"
-          onClick={() => onSelectPreset("atrasados")}
-          className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-[11.5px] font-bold transition-all border ${
-            filtroDataPreset === "atrasados"
-              ? "bg-blue-600 border-blue-400 text-white shadow-sm"
-              : temAtrasados
-              ? "bg-red-500/15 border-red-500/50 text-red-200 hover:bg-red-500/25"
-              : "bg-slate-800/80 border-slate-700/70 text-slate-300 hover:bg-slate-700 hover:text-white"
-          }`}
-        >
-          <span className="flex items-center gap-1.5">
-            <AlertOctagon className={`w-3.5 h-3.5 ${temAtrasados ? "text-red-400 animate-pulse" : "text-slate-400"}`} />
-            Atrasados
-          </span>
-          <span
-            className={`tabular-nums text-[11px] px-2 py-0.2 rounded font-black ${
-              filtroDataPreset === "atrasados"
-                ? "bg-blue-800 text-white"
-                : temAtrasados
-                ? "bg-red-600 text-white animate-pulse"
-                : "bg-slate-800 text-slate-400 border border-slate-700"
-            }`}
-          >
-            {stats?.atrasados || 0}
-          </span>
-        </button>
-
-        {/* Campo alvo: Entrega vs Chegada */}
-        <select
-          value={filtroDataCampo}
-          onChange={(e) => setFiltroDataCampo(e.target.value)}
-          className="mt-1 w-full text-[11.5px] bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 font-medium text-slate-200 focus:outline-none focus:border-blue-500 cursor-pointer"
-        >
-          <option value="data_entrega">📅 Prazo Entrega (SLA)</option>
-          <option value="data_recebimento">🕒 Chegada no PCP</option>
-        </select>
-
-        {/* De / Até */}
-        <div className="flex items-center gap-1 mt-1 text-[11px] text-slate-400">
-          <span className="shrink-0 text-[10px]">De:</span>
-          <input
-            type="date"
-            value={filtroDataInicio}
-            onChange={(e) => {
-              setFiltroDataPreset("personalizada");
-              setFiltroDataInicio(e.target.value);
-            }}
-            className="flex-1 min-w-0 bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-[11px] text-white focus:outline-none focus:border-blue-500"
-          />
-          <span className="shrink-0 text-[10px]">Até:</span>
-          <input
-            type="date"
-            value={filtroDataFim}
-            onChange={(e) => {
-              setFiltroDataPreset("personalizada");
-              setFiltroDataFim(e.target.value);
-            }}
-            className="flex-1 min-w-0 bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-[11px] text-white focus:outline-none focus:border-blue-500"
-          />
-        </div>
-
-        {filtroDataAtivo && (
-          <div className="mt-1.5 flex items-center justify-between px-2 py-1.5 rounded-lg bg-blue-950/40 border border-blue-800/60 text-[11px] text-blue-200">
-            <span className="font-bold">{totalFiltrados} no período</span>
-            <button
-              type="button"
-              onClick={onLimparFiltroData}
-              className="text-[10.5px] font-bold text-blue-400 hover:text-white underline cursor-pointer"
-            >
-              Limpar
-            </button>
-          </div>
-        )}
-      </Sec>
-
-      {/* 4. STATUS & INDICADORES DA FILA (FUSÃO INTERATIVA SEM REPETIÇÃO) */}
+      {/* 3. STATUS & INDICADORES DA FILA (FUSÃO INTERATIVA SEM REPETIÇÃO) */}
       <Sec label="Status & Fila PCP" icon={Layers}>
         <Opt
           on={filtro === "ativos"}
@@ -538,86 +429,6 @@ export default function PainelFiltrosPCP({
           title="Pedidos mistos com itens em ambos os barracões"
         >
           🔄 Mistos (Telha + C&D)
-        </Opt>
-      </Sec>
-
-      {/* 7. VENDEDOR / CARTEIRA */}
-      <Sec label="Vendedor / Carteira" icon={User} badge={vendedoresDisponiveis.length > 0 ? `${vendedoresDisponiveis.length}` : undefined}>
-        <Opt
-          on={filtroVendedor === "todos"}
-          onClick={() => setFiltroVendedor("todos")}
-          badge={stats.total}
-        >
-          Todos os Vendedores
-        </Opt>
-        {vendedoresDisponiveis.slice(0, 6).map((v) => (
-          <Opt
-            key={v.nome}
-            on={filtroVendedor === v.nome}
-            onClick={() => setFiltroVendedor(v.nome)}
-            badge={v.count}
-          >
-            {v.nome}
-          </Opt>
-        ))}
-        {vendedoresDisponiveis.length > 6 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                className="w-full text-left px-2.5 py-1.5 text-[11px] text-blue-400 hover:text-white flex items-center justify-between font-bold"
-              >
-                <span>Ver mais vendedores ({vendedoresDisponiveis.length - 6})...</span>
-                <ChevronDown className="w-3 h-3" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-56 max-h-60 overflow-y-auto bg-slate-900 border-slate-800 text-white">
-              {vendedoresDisponiveis.slice(6).map((v) => (
-                <DropdownMenuItem
-                  key={v.nome}
-                  onClick={() => setFiltroVendedor(v.nome)}
-                  className={`flex items-center justify-between cursor-pointer text-xs py-1.5 px-2 ${
-                    filtroVendedor === v.nome ? "bg-blue-600 text-white font-bold" : "text-slate-200 hover:bg-slate-800"
-                  }`}
-                >
-                  <span className="truncate">{v.nome}</span>
-                  <span className="text-[10px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-slate-800">
-                    {v.count}
-                  </span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-      </Sec>
-
-      {/* 8. ESTOQUE DE MATÉRIA-PRIMA */}
-      <Sec label="Estoque Matéria-Prima" icon={Box}>
-        <Opt
-          on={filtroMaterial === "todos"}
-          onClick={() => setFiltroMaterial("todos")}
-        >
-          Todas as Matérias-Primas
-        </Opt>
-
-        <Opt
-          on={filtroMaterial === "com_material"}
-          onClick={() => setFiltroMaterial("com_material")}
-          badge={statsMaterial.comMaterial}
-          badgeColor="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-          title="Matéria-prima em estoque (bobina ou chapa OK)"
-        >
-          🟢 Com Material
-        </Opt>
-
-        <Opt
-          on={filtroMaterial === "sem_material"}
-          onClick={() => setFiltroMaterial("sem_material")}
-          badge={statsMaterial.semMaterial}
-          badgeColor="bg-red-500/20 text-red-300 border border-red-500/40"
-          title="Sem matéria-prima suficiente em estoque"
-        >
-          🔴 Sem Material
         </Opt>
       </Sec>
 
