@@ -14,7 +14,7 @@ const CORES_CONHECIDAS = [
   "CERAMICA", "MARROM", "BEGE", "PALHA", "TERRACOTA", "OFF WHITE",
 ];
 
-const ORIGEM_ORDEM = ["Nacional", "Importada", "Qualquer origem", "A definir"];
+const ORIGEM_ORDEM = ["Nacional", "Importada", "Pré Pintada", "Qualquer origem", "A definir"];
 const MODELO_ORDEM = ["TP-40", "TP-25", "Ondulada", "Colonial", "Bandeja", "Bobininha", "Cumeeira", "Painel", "Outros"];
 const NAO_E_TELHA = /(PERFIL|CHAPA|BLANK|DOBRA|TIRA|RETALHO|CANTONEIRA|TUBO|BARRA)/;
 
@@ -35,6 +35,24 @@ export function normalizarOrigem(valor) {
   if (o.includes("IMPORT")) return "Importada";
   if (o.includes("NACIONAL")) return "Nacional";
   return "A definir";
+}
+
+const PRE_PINTADA = /PRE\s*-?\s*PINTAD/;
+
+/**
+ * Origem de produção do item: aço pré-pintado tem grupo próprio (cor aplicada de fábrica),
+ * independente da origem exigida pelo pedido.
+ */
+export function origemDeProducao(texto, origemExigida) {
+  if (PRE_PINTADA.test(norm(texto))) return "Pré Pintada";
+  return normalizarOrigem(origemExigida);
+}
+
+/** Bobina pré-pintada: tem cor/RVM definida (não é natural/galvalume). */
+export function ehBobinaPrePintada(bobina) {
+  const cor = norm(bobina?.cor);
+  if (!cor) return false;
+  return !/^(NATURAL|GALVALUME|GALVANIZAD|CRU|A DEFINIR)/.test(cor);
 }
 
 export function modeloDeTelha(texto) {
@@ -115,7 +133,7 @@ export function resumirTelhasAProduzir({ pedidos = [], pedidosOdoo = [], bobinas
       ? (corDeTexto(texto) || "A definir")
       : normalizarCor(p.cor_exigida || p.rvm_superior || p.rvm_inferior);
 
-    somar(modeloDeTelha(texto), normalizarOrigem(p.origem_exigida), cor, metros, {
+    somar(modeloDeTelha(texto), origemDeProducao(texto, p.origem_exigida), cor, metros, {
       id: p.id,
       numero_pedido: p.numero_pedido || p.numero_oc || "",
       cliente: p.cliente || "",
@@ -151,7 +169,7 @@ export function resumirTelhasAProduzir({ pedidos = [], pedidosOdoo = [], bobinas
       const modelo = modeloDeTelha(produto);
       somar(
         modelo,
-        normalizarOrigem(produto),
+        origemDeProducao(`${produto} ${it.descricao || ""}`, produto),
         corDeTexto(produto) || "A definir",
         metros,
         {
@@ -177,8 +195,9 @@ export function resumirTelhasAProduzir({ pedidos = [], pedidosOdoo = [], bobinas
     const metros = metrosDisponiveisBobina(b);
     estoqueMetros += metros;
     estoqueBobinas += 1;
-    bucket(origens, normalizarOrigem(b.origem)).estoque += metros;
-    bucket(origens, normalizarOrigem(b.origem)).bobinas += 1;
+    const origemBobina = ehBobinaPrePintada(b) ? "Pré Pintada" : normalizarOrigem(b.origem);
+    bucket(origens, origemBobina).estoque += metros;
+    bucket(origens, origemBobina).bobinas += 1;
     bucket(cores, normalizarCor(b.cor)).estoque += metros;
     bucket(cores, normalizarCor(b.cor)).bobinas += 1;
   });

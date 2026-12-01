@@ -8,6 +8,7 @@ const fmt = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDig
 const ORIGEM_COR = {
   Nacional: "bg-emerald-50 text-emerald-800 border-emerald-200",
   Importada: "bg-violet-50 text-violet-800 border-violet-200",
+  "Pré Pintada": "bg-amber-50 text-amber-900 border-amber-200",
   "Qualquer origem": "bg-slate-50 text-slate-700 border-slate-200",
   "A definir": "bg-amber-50 text-amber-900 border-amber-200",
 };
