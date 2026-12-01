@@ -1,7 +1,8 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Snowflake, ChevronRight, Clock, CheckCircle2, Layers } from "lucide-react";
 import { resumirColagem } from "@/lib/colagemResumoHelper";
+import PedidosColagemDialog from "@/components/telhas/PedidosColagemDialog";
 
 const MODELOS = [
   { key: "eps", label: "Telha + EPS", cor: "bg-blue-50 text-blue-700 border-blue-200" },
@@ -17,12 +18,24 @@ export default function MetrosAColarCard({ pedidos = [], pedidosOdoo = [] }) {
     () => resumirColagem({ pedidos, pedidosOdoo }),
     [pedidos, pedidosOdoo]
   );
+  const [grupo, setGrupo] = useState(null);
+
+  const abrir = (titulo, filtro) => {
+    const itens = (resumo.itens || []).filter(filtro);
+    if (itens.length === 0) return;
+    setGrupo({ titulo, itens });
+  };
 
   return (
     <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
       <div className="p-4 sm:p-5 space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center gap-4">
-          <div className="flex items-center gap-4 lg:min-w-[260px]">
+          <button
+            type="button"
+            onClick={() => abrir("Tudo que falta colar", () => true)}
+            title="Ver todos os pedidos que falta colar"
+            className="flex items-center gap-4 lg:min-w-[260px] text-left rounded-xl -m-1 p-1 hover:bg-rose-50/60 transition-colors"
+          >
             <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 shrink-0">
               <Snowflake className="w-6 h-6" />
             </div>
@@ -36,26 +49,42 @@ export default function MetrosAColarCard({ pedidos = [], pedidosOdoo = [] }) {
                 {resumo.qtd} pedido(s) distribuído(s) com EPS ou Bandeja em aberto
               </p>
             </div>
-          </div>
+          </button>
 
           <div className="flex flex-wrap items-center gap-2 flex-1">
             {MODELOS.map((m) => (
-              <div key={m.key} className={`px-3 py-2 rounded-xl border ${m.cor} flex flex-col min-w-[120px]`}>
+              <button
+                key={m.key}
+                type="button"
+                onClick={() => abrir(m.label, (i) => i.modeloKey === m.key)}
+                title={`Ver os pedidos de ${m.label}`}
+                className={`px-3 py-2 rounded-xl border ${m.cor} flex flex-col min-w-[120px] text-left hover:brightness-[0.97] hover:shadow-xs transition-all`}
+              >
                 <span className="text-[10px] font-bold uppercase tracking-wide opacity-80">{m.label}</span>
                 <span className="text-base font-black leading-tight">{fmt(resumo.porModelo[m.key])} m</span>
-              </div>
+              </button>
             ))}
           </div>
 
           <div className="flex flex-col gap-1.5 lg:items-end shrink-0">
-            <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1">
+            <button
+              type="button"
+              onClick={() => abrir("Já perfilados aguardando colagem", (i) => i.pronto)}
+              title="Ver os pedidos já perfilados aguardando colagem"
+              className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 hover:bg-emerald-100 transition-colors"
+            >
               <CheckCircle2 className="w-3.5 h-3.5" />
               {fmt(resumo.prontos)} m já perfilados aguardando colagem
-            </div>
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+            </button>
+            <button
+              type="button"
+              onClick={() => abrir("Ainda na fila de perfilagem", (i) => !i.pronto)}
+              title="Ver os pedidos que ainda estão na fila de perfilagem"
+              className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 hover:text-slate-900 transition-colors"
+            >
               <Clock className="w-3.5 h-3.5 text-slate-400" />
               {fmt(resumo.total - resumo.prontos)} m ainda na fila de perfilagem
-            </div>
+            </button>
             <Link
               to="/maquina/colagem"
               className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 hover:text-rose-700 mt-0.5"
@@ -71,18 +100,23 @@ export default function MetrosAColarCard({ pedidos = [], pedidosOdoo = [] }) {
               <Layers className="w-3.5 h-3.5 text-slate-400" /> EPS necessário
             </span>
             {resumo.porEps.map((e) => (
-              <div
+              <button
                 key={e.chave}
-                className="px-3 py-1.5 rounded-xl border border-amber-200 bg-amber-50 text-amber-900 flex items-center gap-2"
+                type="button"
+                onClick={() => abrir(`EPS necessário · ${e.label}`, (i) => i.tipoEps === e.chave)}
+                title={`Ver os pedidos que usam ${e.label}`}
+                className="px-3 py-1.5 rounded-xl border border-amber-200 bg-amber-50 text-amber-900 flex items-center gap-2 hover:bg-amber-100 transition-colors"
               >
                 <span className="text-[11px] font-bold uppercase tracking-wide">{e.label}</span>
                 <span className="text-sm font-black leading-none">{fmt(e.pecas)} un</span>
                 <span className="text-[11px] font-semibold text-amber-700">({fmt(e.metros)} m)</span>
-              </div>
+              </button>
             ))}
           </div>
         )}
       </div>
+
+      <PedidosColagemDialog grupo={grupo} onClose={() => setGrupo(null)} />
     </div>
   );
 }

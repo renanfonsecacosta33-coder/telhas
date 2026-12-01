@@ -59,14 +59,35 @@ export function metrosDoItem(it) {
  * Considera todos os pedidos distribuídos no PCP (PedidoOdoo) e as ordens já
  * abertas no chão de fábrica (Pedido), sem contar o mesmo pedido duas vezes.
  */
+export const MODELO_COLAGEM_LABELS = {
+  eps: "Telha + EPS",
+  manta: "EPS + Manta",
+  eps_telha: "EPS + Telha",
+  bandeja: "Bandeja",
+};
+
 export function resumirColagem({ pedidos = [], pedidosOdoo = [] } = {}) {
   const porModelo = { eps: 0, manta: 0, eps_telha: 0, bandeja: 0 };
   const eps = {};
+  const itens = [];
   let total = 0;
   let prontos = 0;
   let qtd = 0;
 
-  const somar = (modelo, metros, tipoEps, pronto) => {
+  // PDF do pedido (o mesmo da Central PCP), indexado por pedido Odoo e por OF
+  const pdfPorPedidoOdoo = new Map();
+  const pdfPorOfOdoo = new Map();
+  (pedidosOdoo || []).forEach((o) => {
+    if (!o) return;
+    const url = o.pdf_pedido_url || o.pdf_url || "";
+    if (!url) return;
+    pdfPorPedidoOdoo.set(o.id, url);
+    if (o.of_odoo_id) pdfPorOfOdoo.set(`of:${o.of_odoo_id}`, url);
+  });
+  const pdfDoPedido = (p) =>
+    pdfPorPedidoOdoo.get(p?.pedido_odoo_id) || pdfPorOfOdoo.get(`of:${p?.of_odoo_id}`) || "";
+
+  const somar = (modelo, metros, tipoEps, pronto, item) => {
     if (!modelo || metros <= 0) return;
     porModelo[modelo] += metros;
     total += metros;
@@ -75,6 +96,14 @@ export function resumirColagem({ pedidos = [], pedidosOdoo = [] } = {}) {
     const chave = tipoEps || "OUTROS";
     eps[chave] = eps[chave] || { metros: 0 };
     eps[chave].metros += metros;
+    itens.push({
+      ...item,
+      modeloKey: modelo,
+      modelo: MODELO_COLAGEM_LABELS[modelo] || modelo,
+      metros,
+      tipoEps: chave,
+      pronto,
+    });
   };
 
   // 1. Chão de fábrica: verdade física da produção
@@ -88,7 +117,21 @@ export function resumirColagem({ pedidos = [], pedidosOdoo = [] } = {}) {
     if (!modelo) return;
     const tipoEps = chaveEps(detectarEPSTelha(`${p.produto || ""} ${p.modelo || ""}`, p.maquina));
     const pronto = p.status === "aguardando_colagem" || p.perfilacao_concluida === true;
-    somar(modelo, calcularMetrosPedido(p), tipoEps, pronto);
+    const maquina = p.maquina_origem || p.maquina || "";
+    somar(modelo, calcularMetrosPedido(p), tipoEps, pronto, {
+      id: `chao:${p.id}`,
+      numero_pedido: p.numero_pedido || p.numero_oc || "",
+      cliente: p.cliente || "",
+      produto: p.produto || p.modelo || "",
+      status: p.status || "",
+      unidade: p.unidade || "",
+      maquina,
+      local: pronto
+        ? `Aguardando colagem${maquina ? ` · ${maquina}` : ""}`
+        : `Fila de perfilagem${maquina ? ` · ${maquina}` : ""}`,
+      data_prevista: p.data_prevista || p.data || "",
+      pdf_url: pdfDoPedido(p),
+    });
   });
 
   // 2. Pedidos distribuídos que ainda não chegaram ao chão de fábrica
@@ -96,18 +139,30 @@ export function resumirColagem({ pedidos = [], pedidosOdoo = [] } = {}) {
     if (!p || !["distribuido", "em_producao"].includes(p.status_pcp)) return;
     if (ofsComPedido.has(p.id)) return;
     if (p.of_odoo_id && ofsComPedido.has(`of:${p.of_odoo_id}`)) return;
-    let itens = [];
+    let itensOf = [];
     try {
-      itens = JSON.parse(p.itens_json || "[]");
+      itensOf = JSON.parse(p.itens_json || "[]");
     } catch {
-      itens = [];
+      itensOf = [];
     }
-    (Array.isArray(itens) ? itens : []).forEach((it) => {
+    (Array.isArray(itensOf) ? itensOf : []).forEach((it, idx) => {
       if (!it || it.concluido || it.status === "cancelado") return;
       const texto = `${it.produto || ""} ${it.descricao || ""} ${it.observacao || ""}`;
       const modelo = modeloColagemTexto(texto);
       if (!modelo) return;
-      somar(modelo, metrosDoItem(it), chaveEps(detectarEPSTelha(texto, it.maquina)), false);
+      const maquina = it.maquina || "";
+      somar(modelo, metrosDoItem(it), chaveEps(detectarEPSTelha(texto, it.maquina)), false, {
+        id: `odoo:${p.id}#${idx}`,
+        numero_pedido: p.numero_pedido || p.numero_oc || "",
+        cliente: p.cliente_nome || "",
+        produto: it.produto || "",
+        status: p.status_pcp || "",
+        unidade: p.unidade || "",
+        maquina,
+        local: `Fila de perfilagem${maquina ? ` · ${maquina}` : ""}`,
+        data_prevista: p.data_entrega || "",
+        pdf_url: p.pdf_pedido_url || p.pdf_url || "",
+      });
     });
   });
 
@@ -124,5 +179,5 @@ export function resumirColagem({ pedidos = [], pedidosOdoo = [] } = {}) {
       return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
     });
 
-  return { total, prontos, qtd, porModelo, porEps };
+  return { total, prontos, qtd, porModelo, porEps, itens };
 }
