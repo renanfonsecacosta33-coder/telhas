@@ -3,6 +3,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Snowflake } from "lucide-react";
 import { calcularMetrosPedido } from "@/lib/metrosHelper";
 import { modeloColagem } from "@/lib/colagemResumoHelper";
+import { contabilizaNaColagem } from "@/lib/regrasEtapasTelhas";
 
 const fmt = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
 const dataBR = (iso) => {
@@ -13,11 +14,12 @@ const dataBR = (iso) => {
 
 /**
  * Lista os pedidos que passaram pela colagem no período (telhas com EPS, manta e bandeja).
+ * Deduplica a tríade de Telha Bandeja via contabilizaNaColagem.
  */
 export default function PedidosColadosDialog({ open, onClose, ordens = [] }) {
   const { pedidos, total } = useMemo(() => {
     const lista = (ordens || [])
-      .filter((o) => o?.status === "finalizado" && modeloColagem(o))
+      .filter((o) => o?.status === "finalizado" && modeloColagem(o) && contabilizaNaColagem(o))
       .map((o) => ({ ...o, metrosColados: calcularMetrosPedido(o) }))
       .sort((a, b) => b.metrosColados - a.metrosColados);
     return { pedidos: lista, total: lista.reduce((soma, o) => soma + o.metrosColados, 0) };

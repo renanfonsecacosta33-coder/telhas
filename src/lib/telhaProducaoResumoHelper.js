@@ -1,5 +1,13 @@
 import { calcularMetrosPedido, calcMetrosDeKg } from "./metrosHelper";
 import { metrosDoItem } from "./colagemResumoHelper";
+import {
+  jaPerfilada,
+  ehCumeeiraAguardandoAcabamento,
+  contabilizaNaPerfilagem,
+  maquinaPerfilagemDaOp,
+  maquinaDoModeloTelha,
+  normalizarNomeMaquina,
+} from "./regrasEtapasTelhas";
 
 const norm = (v) =>
   String(v || "")
@@ -88,32 +96,69 @@ export function metrosDisponiveisBobina(b) {
   return calcMetrosDeKg(kg, chapa, largura);
 }
 
+function modeloDaMaquinaPerfiladeira(maq) {
+  const m = normalizarNomeMaquina(maq);
+  if (m === "TP - 40") return "TP-40";
+  if (m === "TP - 25") return "TP-25";
+  if (m === "ONDULADA") return "Ondulada";
+  if (m === "COLONIAL") return "Colonial";
+  if (m === "BANDEJA") return "Bandeja";
+  if (m === "DESBOBINADOR") return "Bobininha";
+  if (m === "CUMEEIRA") return "Cumeeira";
+  return "";
+}
+
 /**
- * Resumo dos metros de telha que ainda faltam produzir, por modelo, origem e cor,
- * comparando com os metros e bobinas realmente disponíveis no estoque de telhas.
+ * Resumo dos metros de telha que ainda faltam produzir (perfilar), por modelo, máquina,
+ * origem e cor, comparando com os metros e bobinas realmente disponíveis no estoque de telhas.
+ *
+ * Regras industriais:
+ * - Pedidos já perfilados (aguardando_colagem, perfilacao_concluida, COLAGEM, colagem_final)
+ *   NÃO entram em "Telhas a Produzir" (não consomem mais bobina nem fila de perfiladeira).
+ * - Cumeeira integrada já perfilada aguardando na máquina CUMEEIRA sai de "Telhas a Produzir"
+ *   e é separada em `acabamentoCumeeira` (e aparece em `porMaquina` com tipo "acabamento").
+ * - Na tríade da Telha Bandeja, `telha_superior` entra na perfiladeira real dela e
+ *   `bandeja_inferior` na BANDEJA; `colagem_final` nunca entra na perfilagem.
  */
 export function resumirTelhasAProduzir({ pedidos = [], pedidosOdoo = [], bobinas = [] } = {}) {
   const modelos = {};
+  const maquinas = {};
   const origens = {};
   const cores = {};
+  const acabamentoCumeeira = { nome: "CUMEEIRA", metros: 0, qtd: 0, itens: [], tipo: "acabamento" };
   let total = 0;
   let qtd = 0;
 
   const bucket = (mapa, chave) =>
     mapa[chave] || (mapa[chave] = { metros: 0, estoque: 0, bobinas: 0, itens: [] });
 
-  const somar = (modelo, origem, cor, metros, item) => {
+  const bucketModelo = (chave) =>
+    modelos[chave] || (modelos[chave] = { metros: 0, qtd: 0, itens: [] });
+
+  const bucketMaquina = (chave) =>
+    maquinas[chave] || (maquinas[chave] = { nome: chave, metros: 0, qtd: 0, itens: [], tipo: "perfilagem" });
+
+  const somar = (modelo, maquinaNome, origem, cor, metros, item) => {
     if (!(metros > 0)) return;
     total += metros;
     qtd += 1;
-    modelos[modelo] = (modelos[modelo] || 0) + metros;
+    const bMod = bucketModelo(modelo);
+    bMod.metros += metros;
+    bMod.qtd += 1;
+    const maqFinal = normalizarNomeMaquina(maquinaNome) || maquinaDoModeloTelha(modelo) || "OUTRAS";
+    const bMaq = bucketMaquina(maqFinal);
+    bMaq.metros += metros;
+    bMaq.qtd += 1;
     const bOrigem = bucket(origens, origem);
     const bCor = bucket(cores, cor);
     bOrigem.metros += metros;
     bCor.metros += metros;
     if (item) {
-      bOrigem.itens.push(item);
-      bCor.itens.push(item);
+      const itemComMaquina = { ...item, maquina: maqFinal };
+      bMod.itens.push(itemComMaquina);
+      bMaq.itens.push(itemComMaquina);
+      bOrigem.itens.push(itemComMaquina);
+      bCor.itens.push(itemComMaquina);
     }
   };
 
@@ -136,25 +181,57 @@ export function resumirTelhasAProduzir({ pedidos = [], pedidosOdoo = [], bobinas
     if (!p) return;
     if (p.pedido_odoo_id) ofsComPedido.add(p.pedido_odoo_id);
     if (p.of_odoo_id) ofsComPedido.add(`of:${p.of_odoo_id}`);
-    // Aguardando colagem = telha ja perfilada: pertence ao card "Telhas a Colar", nao a "Telhas a Produzir".
-    if (p.status === "finalizado" || p.status === "cancelado" || p.status === "aguardando_colagem") return;
+    if (p.status === "finalizado" || p.status === "cancelado") return;
+    if (!contabilizaNaPerfilagem(p)) return;
 
-    // item_produto traz o nome real do produto Odoo (ex: "Bobininha 0,43 Pre Pintada"),
-    // que é onde a origem pré-pintada aparece — produto/modelo sozinhos só dizem "BOBININHA".
     const texto = `${p.produto || ""} ${p.modelo || ""} ${p.item_produto || ""}`;
     const metros = calcularMetrosPedido(p);
     if (metros <= 0) return;
+
+    // Cumeeira já perfilada na máquina de telha e agora aguardando acabamento na máquina CUMEEIRA:
+    // não entra em "Telhas a Produzir" (bobina já foi consumida), mas entra na fila de acabamento da CUMEEIRA.
+    if (ehCumeeiraAguardandoAcabamento(p)) {
+      acabamentoCumeeira.metros += metros;
+      acabamentoCumeeira.qtd += 1;
+      acabamentoCumeeira.itens.push({
+        id: p.id,
+        numero_pedido: p.numero_pedido || p.numero_oc || "",
+        cliente: p.cliente || "",
+        produto: p.produto || p.modelo || "CUMEEIRA",
+        modelo: "Cumeeira",
+        maquina: "CUMEEIRA",
+        metros,
+        status: p.status || "",
+        unidade: p.unidade || "",
+        data_prevista: p.data_prevista || p.data || "",
+        pdf_url: pdfDoPedido(p),
+      });
+      return;
+    }
+
+    // Qualquer outra OP já perfilada (aguardando_colagem, perfilacao_concluida, COLAGEM)
+    // pertence ao card "Falta Colar", não a "Telhas a Produzir".
+    if (jaPerfilada(p)) return;
+
+    const tipoComp = String(p.tipo_componente_bandeja || "").trim().toLowerCase();
+    const modeloBase =
+      tipoComp === "telha_superior"
+        ? modeloDaMaquinaPerfiladeira(p.maquina || p.maquina_origem) || modeloDeTelha(texto)
+        : tipoComp === "bandeja_inferior"
+          ? "Bandeja"
+          : modeloDeTelha(texto);
+    const maquinaNome = maquinaPerfilagemDaOp(p, modeloBase);
 
     const cor = normalizarCor(p.cor_exigida || p.rvm_superior || p.rvm_inferior || "") === "A definir"
       ? (corDeTexto(texto) || "A definir")
       : normalizarCor(p.cor_exigida || p.rvm_superior || p.rvm_inferior);
 
-    somar(modeloDeTelha(texto), origemDeProducao(texto, p.origem_exigida), cor, metros, {
+    somar(modeloBase, maquinaNome, origemDeProducao(texto, p.origem_exigida), cor, metros, {
       id: p.id,
       numero_pedido: p.numero_pedido || p.numero_oc || "",
       cliente: p.cliente || "",
       produto: p.produto || p.modelo || "",
-      modelo: modeloDeTelha(texto),
+      modelo: modeloBase,
       metros,
       status: p.status || "",
       unidade: p.unidade || "",
@@ -184,8 +261,10 @@ export function resumirTelhasAProduzir({ pedidos = [], pedidosOdoo = [], bobinas
       if (metros <= 0) return;
 
       const modelo = modeloDeTelha(produto);
+      const maqItem = normalizarNomeMaquina(it.maquina) || maquinaDoModeloTelha(modelo) || "OUTRAS";
       somar(
         modelo,
+        maqItem,
         origemDeProducao(`${produto} ${it.descricao || ""}`, produto),
         corDeTexto(produto) || "A definir",
         metros,
@@ -221,12 +300,25 @@ export function resumirTelhasAProduzir({ pedidos = [], pedidosOdoo = [], bobinas
   });
 
   const porModelo = Object.entries(modelos)
-    .map(([label, metros]) => ({ label, metros }))
+    .map(([label, v]) => ({ label, metros: v.metros, qtd: v.qtd, itens: v.itens }))
     .sort((a, b) => {
       const ia = MODELO_ORDEM.indexOf(a.label);
       const ib = MODELO_ORDEM.indexOf(b.label);
       return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
     });
+
+  const porMaquina = Object.values(maquinas).sort((a, b) => b.metros - a.metros);
+  if (acabamentoCumeeira.metros > 0) {
+    const existente = porMaquina.find((m) => m.nome === "CUMEEIRA");
+    if (existente) {
+      existente.metros += acabamentoCumeeira.metros;
+      existente.qtd += acabamentoCumeeira.qtd;
+      existente.itens.push(...acabamentoCumeeira.itens);
+      existente.tipo = "acabamento";
+    } else {
+      porMaquina.push(acabamentoCumeeira);
+    }
+  }
 
   const porOrigem = ORIGEM_ORDEM
     .map((label) => ({ label, ...(origens[label] || { metros: 0, estoque: 0, bobinas: 0, itens: [] }) }))
@@ -240,6 +332,8 @@ export function resumirTelhasAProduzir({ pedidos = [], pedidosOdoo = [], bobinas
     total,
     qtd,
     porModelo,
+    porMaquina,
+    acabamentoCumeeira,
     porOrigem,
     porCor,
     estoqueMetros,

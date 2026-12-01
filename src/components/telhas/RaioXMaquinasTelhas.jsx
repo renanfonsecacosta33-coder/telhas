@@ -1,51 +1,70 @@
 import React, { useMemo } from "react";
 import { Trophy, Ruler, Factory } from "lucide-react";
 import { calcularMetrosPedido } from "@/lib/metrosHelper";
+import {
+  contabilizaNaPerfilagem,
+  jaPerfilada,
+  maquinaPerfilagemDaOp,
+  normalizarNomeMaquina,
+  velocidadeAmostraValida,
+} from "@/lib/regrasEtapasTelhas";
 
 const fmt = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
 const fmtDec = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
 
 const MEDALHA = ["bg-amber-100 text-amber-800 border-amber-300", "bg-slate-100 text-slate-700 border-slate-300", "bg-orange-100 text-orange-800 border-orange-300"];
 
-const norm = (v) => String(v || "").trim().toUpperCase();
-
-/** Tempo em que a perfiladeira rodou naquele pedido. */
-function tempoPerfilacaoSeg(o) {
-  return Number(o?.tempo_producao_seg) || Number(o?.tempo_colagem_seg) || 0;
-}
+const norm = (v) => normalizarNomeMaquina(v) || String(v || "").trim().toUpperCase();
 
 /**
  * Raio-X por máquina: ranking de quem mais tirou telha (metros perfilados) no período.
+ * - Exclui `colagem_final` de Bandeja para não contar a chapa superior 2x.
+ * - Inclui OPs já perfiladas no período (finalizadas ou em aguardando_colagem / CUMEEIRA).
+ * - Calcula m/h apenas com amostras válidas de tempo de perfilagem (sem outliers).
  */
 export default function RaioXMaquinasTelhas({ ordens = [], maquinas = [] }) {
   const ranking = useMemo(() => {
-    const finalizados = (ordens || []).filter((o) => o?.status === "finalizado");
+    const perfiladas = (ordens || []).filter(
+      (o) =>
+        o &&
+        o.status !== "cancelado" &&
+        contabilizaNaPerfilagem(o) &&
+        (o.status === "finalizado" || jaPerfilada(o))
+    );
     const perfiladeiras = maquinas.filter((m) => m.id !== "COLAGEM");
     const ids = new Set(perfiladeiras.map((m) => norm(m.id)));
 
-    // Os metros tirados contam sempre na perfiladeira que puxou a chapa:
-    // as telhas coladas vêm com máquina COLAGEM, mas foram tiradas na máquina de origem.
     const perfiladeiraDoPedido = (o) => {
-      const direta = norm(o?.maquina);
-      if (ids.has(direta)) return direta;
-      const origem = norm(o?.maquina_origem);
-      return ids.has(origem) ? origem : null;
+      const maq = norm(maquinaPerfilagemDaOp(o));
+      return ids.has(maq) ? maq : null;
     };
 
     const acumulado = {};
-    finalizados.forEach((o) => {
+    perfiladas.forEach((o) => {
+      const metros = calcularMetrosPedido(o);
+      if (!(metros > 0)) return;
       const chave = perfiladeiraDoPedido(o) || "SEM_MAQUINA";
-      const b = acumulado[chave] || (acumulado[chave] = { metros: 0, pedidos: 0, seg: 0 });
-      b.metros += calcularMetrosPedido(o);
+      const b = acumulado[chave] || (acumulado[chave] = { metros: 0, pedidos: 0, metrosVel: 0, segVel: 0 });
+      b.metros += metros;
       b.pedidos += 1;
-      b.seg += tempoPerfilacaoSeg(o);
+      const segPerf = Number(o?.tempo_producao_seg) || 0;
+      if (velocidadeAmostraValida(metros, segPerf, false)) {
+        b.metrosVel += metros;
+        b.segVel += segPerf;
+      }
     });
 
     const montar = (m, b) => {
-      const horas = b.seg / 3600;
-      return { ...m, metros: b.metros, pedidos: b.pedidos, horas, metrosPorHora: horas > 0 ? b.metros / horas : 0 };
+      const horas = b.segVel / 3600;
+      return {
+        ...m,
+        metros: b.metros,
+        pedidos: b.pedidos,
+        horas,
+        metrosPorHora: horas > 0 ? b.metrosVel / horas : 0,
+      };
     };
-    const vazio = { metros: 0, pedidos: 0, seg: 0 };
+    const vazio = { metros: 0, pedidos: 0, metrosVel: 0, segVel: 0 };
     const linhas = perfiladeiras
       .map((m) => montar(m, acumulado[norm(m.id)] || vazio))
       .filter((m) => m.metros > 0 || m.pedidos > 0);

@@ -34,6 +34,7 @@ import { executarAutoReparoMetragens } from "@/lib/repararMetragensAnormaisHelpe
 import { getItens, prepararPresetNovaOrdemTelhas } from "@/lib/pedidoOdooHelper";
 import { isTelhaBandeja } from "@/lib/bandejaHelper";
 import { modeloColagem } from "@/lib/colagemResumoHelper";
+import { contabilizaNaColagem, contabilizaNaPerfilagem, jaPerfilada } from "@/lib/regrasEtapasTelhas";
 import { toast } from "sonner";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, Legend, PieChart, Pie
@@ -241,9 +242,12 @@ export default function DashboardTelhas() {
   // Ordens do chão de fábrica no período selecionado (com blindagem de data ISO)
   const ordensPeriodo = useMemo(() => {
     return ordensBase.filter(o => {
-      const rawRef = (o.status === "finalizado" && o.data_finalizacao)
-        ? o.data_finalizacao
-        : (o.data || o.created_date || "");
+      const rawRef =
+        o.status === "finalizado" && o.data_finalizacao
+          ? o.data_finalizacao
+          : jaPerfilada(o) && o.data_perfilacao
+            ? o.data_perfilacao
+            : o.data || o.created_date || "";
       const ref = String(rawRef).substring(0, 10);
       if (!ref) return false;
       return ref >= filtroInicio && ref <= filtroFim;
@@ -261,10 +265,15 @@ export default function DashboardTelhas() {
   }, [odooFiltrados, filtroInicio, filtroFim]);
 
   // ══════════════ CÁLCULO DE KPIS EXECUTIVOS ══════════════
-  // 1. Metragem Total no Período
+  // 1. Metragem Total Tirada (perfilada) no Período — exclui colagem_final para não duplicar Bandeja
   const metrosPeriodo = useMemo(() => {
     const metrosChao = ordensPeriodo
-      .filter(o => o.status === "finalizado")
+      .filter(
+        o =>
+          o.status !== "cancelado" &&
+          contabilizaNaPerfilagem(o) &&
+          (o.status === "finalizado" || jaPerfilada(o))
+      )
       .reduce((sum, o) => sum + calcularMetrosPedido(o), 0);
 
     if (metrosChao > 0) return Math.round(metrosChao * 10) / 10;
@@ -281,10 +290,10 @@ export default function DashboardTelhas() {
     return Math.round(metrosOdoo * 10) / 10;
   }, [ordensPeriodo, odooPeriodo]);
 
-  // 1b. Metros efetivamente colados no período (telhas que passam pela colagem)
+  // 1b. Metros efetivamente colados no período (deduplicando tríade da Telha Bandeja)
   const metrosColados = useMemo(() => {
     const colados = ordensPeriodo
-      .filter(o => o.status === "finalizado" && modeloColagem(o))
+      .filter(o => o.status === "finalizado" && modeloColagem(o) && contabilizaNaColagem(o))
       .reduce((sum, o) => sum + calcularMetrosPedido(o), 0);
     return Math.round(colados * 10) / 10;
   }, [ordensPeriodo]);
@@ -292,7 +301,13 @@ export default function DashboardTelhas() {
   // 2. Metros de Hoje para cálculo da meta diária
   const metrosHoje = useMemo(() => {
     return pedidosFiltrados
-      .filter(o => o.status === "finalizado" && (o.data_finalizacao === hoje || o.data === hoje))
+      .filter(
+        o =>
+          o.status !== "cancelado" &&
+          contabilizaNaPerfilagem(o) &&
+          ((o.status === "finalizado" && (o.data_finalizacao === hoje || o.data === hoje)) ||
+            (jaPerfilada(o) && o.data_perfilacao === hoje))
+      )
       .reduce((sum, o) => sum + calcularMetrosPedido(o), 0);
   }, [pedidosFiltrados, hoje]);
 

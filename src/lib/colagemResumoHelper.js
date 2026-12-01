@@ -1,6 +1,7 @@
 import { calcularMetrosPedido, calcMetrosDeKg } from "./metrosHelper";
 import { detectarEPSTelha } from "./pedidoOdooHelper";
 import { isTelhaBandeja } from "./bandejaHelper";
+import { contabilizaNaColagem, estaProntaParaColar } from "./regrasEtapasTelhas";
 
 // Nomes de EPS usados no estoque, na ordem em que aparecem no painel
 const EPS_LABELS = {
@@ -113,10 +114,12 @@ export function resumirColagem({ pedidos = [], pedidosOdoo = [] } = {}) {
     if (p.pedido_odoo_id) ofsComPedido.add(p.pedido_odoo_id);
     if (p.of_odoo_id) ofsComPedido.add(`of:${p.of_odoo_id}`);
     if (p.status === "finalizado" || p.status === "cancelado") return;
+    // Na tríade da Telha Bandeja, ignora telha_superior e bandeja_inferior para não contar 3x
+    if (!contabilizaNaColagem(p)) return;
     const modelo = modeloColagem(p);
     if (!modelo) return;
     const tipoEps = chaveEps(detectarEPSTelha(`${p.produto || ""} ${p.modelo || ""}`, p.maquina));
-    const pronto = p.status === "aguardando_colagem" || p.perfilacao_concluida === true;
+    const pronto = estaProntaParaColar(p);
     const maquina = p.maquina_origem || p.maquina || "";
     somar(modelo, calcularMetrosPedido(p), tipoEps, pronto, {
       id: `chao:${p.id}`,

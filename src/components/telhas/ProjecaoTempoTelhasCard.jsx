@@ -1,24 +1,25 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Timer, Gauge, Snowflake, Ruler, TrendingUp, TrendingDown, AlertTriangle, ChevronRight, Activity } from "lucide-react";
+import { Timer, Gauge, Snowflake, Ruler, TrendingUp, TrendingDown, AlertTriangle, ChevronRight, Activity, Clock } from "lucide-react";
 import { base44 } from "@/api/base44Client";
-import { hojeLocalISO } from "@/lib/dataLocal";
 import { resumirTelhasAProduzir } from "@/lib/telhaProducaoResumoHelper";
 import { resumirColagem } from "@/lib/colagemResumoHelper";
 import {
   agregarDias,
   calcularRitmoDeDias,
   aplicarVelocidadesMaquinas,
-  medirVelocidadesMaquinas,
+  medirVelocidadesPorUnidade,
+  selecionarVelocidadesParaFilial,
   inicioJanelaRitmo,
   projetarConclusao,
-  projetarFilaPorMaquina,
-  simularFilaColagem,
+  projetarCargaPorMaquina,
   HORAS_POR_DIA_UTIL,
+  VERSAO_SNAPSHOT_RITMO,
 } from "@/lib/projecaoTelhas";
 import ProjecaoTrilha from "./ProjecaoTrilha";
 import ColagemFilaDiaria from "./ColagemFilaDiaria";
 import CalculoProjecaoDetalhe from "./CalculoProjecaoDetalhe";
+import PedidosFilaMaquinaDialog from "./PedidosFilaMaquinaDialog";
 
 const fmt = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
 const fmtDec = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
@@ -47,19 +48,36 @@ function MetricaRitmo({ titulo, valor, unidade, cor }) {
 export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = [], bobinas = [], unidade = "" }) {
   const [historico, setHistorico] = useState(null);
   const [snapshot, setSnapshot] = useState(null);
+  const [grupoDialog, setGrupoDialog] = useState(null);
 
-  // Histórico recalculado todo dia às 05h; se ainda não existir, lê as OPs ao vivo.
+  // Histórico recalculado todo dia às 05h (v2); se ainda não existir ou estiver em versão antiga, lê ao vivo.
   useEffect(() => {
     let ativo = true;
     const carregarAoVivo = () => {
       const corte = inicioJanelaRitmo();
-      base44.entities.Pedido
-        .filter(
-          { status: "finalizado", data_finalizacao: { $gte: corte } },
-          { limit: 1000, sort: "-data_finalizacao" }
-        )
-        .then((pagina) => {
-          if (ativo) setHistorico(Array.isArray(pagina) ? pagina : pagina?.items || []);
+      Promise.all([
+        base44.entities.Pedido
+          .filter(
+            { status: "finalizado", data_finalizacao: { $gte: corte } },
+            { limit: 1000, sort: "-data_finalizacao" }
+          )
+          .catch(() => []),
+        base44.entities.Pedido
+          .filter(
+            { perfilacao_concluida: true, data_perfilacao: { $gte: corte } },
+            { limit: 500, sort: "-data_perfilacao" }
+          )
+          .catch(() => []),
+      ])
+        .then(([fin, perf]) => {
+          if (!ativo) return;
+          const porId = new Map();
+          const l1 = Array.isArray(fin) ? fin : fin?.items || [];
+          const l2 = Array.isArray(perf) ? perf : perf?.items || [];
+          [...l1, ...l2].forEach((p) => {
+            if (p?.id) porId.set(p.id, p);
+          });
+          setHistorico(Array.from(porId.values()));
         })
         .catch(() => {
           if (ativo) setHistorico([]);
@@ -73,22 +91,33 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
         const item = (Array.isArray(pagina) ? pagina : pagina?.items || [])[0];
         let dias = [];
         let maquinas = [];
+        let maquinasPorUnidade = {};
+        let versao = 1;
         try {
           const bruto = JSON.parse(item?.dias_json || "[]");
+          versao = Number(bruto?.versao) || 1;
           dias = Array.isArray(bruto) ? bruto : bruto?.dias || [];
           maquinas = Array.isArray(bruto) ? [] : bruto?.maquinas || [];
+          maquinasPorUnidade = Array.isArray(bruto) ? {} : bruto?.maquinasPorUnidade || {};
         } catch {
           dias = [];
           maquinas = [];
+          maquinasPorUnidade = {};
         }
-        setSnapshot({ dias, maquinas, gerado_em: item?.gerado_em || null });
-        // Sem os dias ou sem a velocidade das máquinas no histórico, mede ao vivo
-        if (dias.length > 0 && maquinas.length > 0) setHistorico([]);
+        const snapshotValido = versao >= VERSAO_SNAPSHOT_RITMO && dias.length > 0;
+        setSnapshot({
+          versao,
+          dias: snapshotValido ? dias : [],
+          maquinas: snapshotValido ? maquinas : [],
+          maquinasPorUnidade: snapshotValido ? maquinasPorUnidade : {},
+          gerado_em: snapshotValido ? item?.gerado_em || null : null,
+        });
+        if (snapshotValido) setHistorico([]);
         else carregarAoVivo();
       })
       .catch(() => {
         if (!ativo) return;
-        setSnapshot({ dias: [], maquinas: [], gerado_em: null });
+        setSnapshot({ versao: 0, dias: [], maquinas: [], maquinasPorUnidade: {}, gerado_em: null });
         carregarAoVivo();
       });
 
@@ -102,7 +131,7 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
     [snapshot, historico]
   );
 
-  // Com filial selecionada, mede o ritmo daquela filial; se o histórico for curto, usa o da fábrica.
+  // Com filial selecionada, mede o ritmo daquela filial; se o histórico for curto (< 5 dias úteis), usa o da fábrica.
   const { diasBase, ritmoGlobal } = useMemo(() => {
     const filial = String(unidade || "").trim();
     if (!filial || filial.toLowerCase() === "todas") return { diasBase: diasBrutos, ritmoGlobal: false };
@@ -110,7 +139,7 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
     const diasTrabalhadosFilial = new Set(
       daFilial.filter((d) => (Number(d.metros) || 0) > 0).map((d) => d.data)
     ).size;
-    if (diasTrabalhadosFilial >= 8) return { diasBase: daFilial, ritmoGlobal: false };
+    if (diasTrabalhadosFilial >= 5) return { diasBase: daFilial, ritmoGlobal: false };
     return { diasBase: diasBrutos, ritmoGlobal: true };
   }, [diasBrutos, unidade]);
 
@@ -120,86 +149,58 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
   );
   const resumoColagem = useMemo(() => resumirColagem({ pedidos, pedidosOdoo }), [pedidos, pedidosOdoo]);
 
-  // Velocidade real de cada máquina (m/h com ela rodando): vem do histórico das 05h
-  // ou, se ele ainda não existir, é medida na hora pelas OPs finalizadas.
+  // Velocidade real saneada (Σm ÷ Σh rodando, sem outliers) por filial com fallback global.
+  const velocidadesCalculadas = useMemo(() => {
+    if (snapshot?.maquinas?.length) {
+      return {
+        global: snapshot.maquinas,
+        porUnidade: snapshot.maquinasPorUnidade || {},
+      };
+    }
+    return medirVelocidadesPorUnidade(historico || []);
+  }, [snapshot, historico]);
+
   const maquinasMedidas = useMemo(
-    () => (snapshot?.maquinas?.length ? snapshot.maquinas : medirVelocidadesMaquinas(historico || [])),
-    [snapshot, historico]
+    () =>
+      selecionarVelocidadesParaFilial(
+        velocidadesCalculadas.global,
+        velocidadesCalculadas.porUnidade,
+        unidade
+      ),
+    [velocidadesCalculadas, unidade]
   );
+
   const ritmo = useMemo(
     () => aplicarVelocidadesMaquinas(calcularRitmoDeDias(diasBase), maquinasMedidas),
     [diasBase, maquinasMedidas]
   );
-  const filaMaquinas = useMemo(
-    () => projetarFilaPorMaquina(resumoProducao.porModelo, ritmo, ritmo.hoje),
-    [resumoProducao.porModelo, ritmo]
-  );
-  // A fila de perfilagem anda no ritmo da máquina mais carregada (máquinas rodam em paralelo).
-  const ritmoEfetivo = useMemo(
-    () => ({
-      ...ritmo,
-      metrosPorDiaUtil:
-        filaMaquinas.diasPerfilagem > 0
-          ? resumoProducao.total / filaMaquinas.diasPerfilagem
-          : ritmo.metrosPorDiaTrabalhado,
-      colagemPorDiaUtil: ritmo.colagemPorDiaTrabalhado,
-    }),
-    [ritmo, filaMaquinas.diasPerfilagem, resumoProducao.total]
-  );
+
+  // Projeção híbrida realista: datas governadas pelo ritmo real entregue por dia útil (seg–sex, 8h)
   const projecao = useMemo(
     () =>
       projetarConclusao({
         metrosPerfilagem: resumoProducao.total,
         metrosColagem: resumoColagem.total,
         metrosJaProntos: resumoColagem.prontos,
-        ritmo: ritmoEfetivo,
+        ritmo,
       }),
-    [resumoProducao.total, resumoColagem.total, resumoColagem.prontos, ritmoEfetivo]
+    [resumoProducao.total, resumoColagem.total, resumoColagem.prontos, ritmo]
   );
-  // Fila de colagem dia a dia (o que entra da perfilagem e o que sai da colagem).
-  const filaColagemDias = useMemo(
+
+  // Carga operacional por máquina (fila, % da fila, m/h saneado, horas e turnos de 8h — clicável)
+  const maquinasCarga = useMemo(
+    () => projetarCargaPorMaquina(resumoProducao.porMaquina, ritmo, resumoProducao.total),
+    [resumoProducao.porMaquina, resumoProducao.total, ritmo]
+  );
+
+  const porModelo = useMemo(
     () =>
-      simularFilaColagem({
-        prontos: resumoColagem.prontos,
-        aPerfilar: projecao.metrosColagemPendente,
-        ritmoPerfilagem: projecao.ritmoPerfilagem,
-        ritmoColagem: projecao.ritmoColagem,
-        fracaoColagem: resumoProducao.total > 0 ? resumoColagem.total / resumoProducao.total : 1,
-        hoje: ritmo.hoje,
-      }),
-    [resumoColagem.prontos, resumoColagem.total, projecao, resumoProducao.total, ritmo.hoje]
+      (resumoProducao.porModelo || []).map((m) => ({
+        ...m,
+        pctFila: resumoProducao.total > 0 ? ((Number(m.metros) || 0) / resumoProducao.total) * 100 : 0,
+      })),
+    [resumoProducao.porModelo, resumoProducao.total]
   );
-  const porModelo = filaMaquinas.porModelo;
-  const maquinasFluxo = useMemo(() => {
-    const filaPorNome = {};
-    (filaMaquinas.maquinas || []).forEach((m) => {
-      filaPorNome[m.nome] = m;
-    });
-    const nomes = new Set([
-      ...(ritmo.porMaquina || []).map((m) => m.nome),
-      ...(filaMaquinas.maquinas || []).map((m) => m.nome),
-    ]);
-    return Array.from(nomes)
-      .map((nome) => {
-        const hist = (ritmo.maquinas || {})[nome] || {};
-        const fila = filaPorNome[nome] || null;
-        // A taxa exibida é exatamente a usada no cálculo dos dias (uma fonte só).
-        const metrosDia =
-          fila?.metrosPorDiaUtil ?? hist.metrosPorDiaVelocidade ?? hist.metrosPorDiaTrabalhado ?? 0;
-        return {
-          nome,
-          metrosPorDiaTrabalhado: metrosDia,
-          metrosPorHora: fila?.metrosPorHora ?? metrosDia / HORAS_POR_DIA_UTIL,
-          fila: fila ? fila.metros : 0,
-          dias: fila ? fila.dias : null,
-          data: fila ? fila.data : null,
-          mHMedido: hist.metrosPorHoraMedido || 0,
-          amostras: hist.amostrasTempo || 0,
-        };
-      })
-      .filter((m) => m.metrosPorDiaTrabalhado > 0 || m.fila > 0)
-      .sort((a, b) => (b.dias || 0) - (a.dias || 0) || b.metrosPorDiaTrabalhado - a.metrosPorDiaTrabalhado);
-  }, [ritmo, filaMaquinas]);
 
   if (historico === null && snapshot === null) {
     return (
@@ -217,10 +218,11 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
     );
   }
 
-  const tendencia = ritmo.metrosPorDiaTrabalhado > 0 ? ((ritmo.ritmo7 / ritmo.metrosPorDiaTrabalhado) - 1) * 100 : 0;
+  // Tendência comparada EXATAMENTE contra o mesmo ritmoPerfilagem exibido no card
+  const tendencia = projecao.ritmoPerfilagem > 0 ? (ritmo.ritmo7 / projecao.ritmoPerfilagem - 1) * 100 : 0;
   const colagemNecessaria =
     projecao.diasPerfilagem > 0 ? resumoColagem.total / projecao.diasPerfilagem : 0;
-  const semRitmo = !(projecao.ritmoPerfilagem > 0);
+  const semRitmo = !(projecao.ritmoPerfilagem > 0) && !(projecao.ritmoColagem > 0);
 
   return (
     <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
@@ -240,8 +242,10 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
               </div>
               <p className="text-[11px] text-slate-500 font-medium mt-0.5">
                 {semRitmo
-                  ? "Sem histórico de OPs finalizadas para projetar"
-                  : `Fila zerada em ${dataBR(projecao.dataConclusao)} no ritmo atual`}
+                  ? "Sem histórico recente de OPs para projetar"
+                  : projecao.diasTotais === 0
+                    ? "Nenhuma fila pendente no momento"
+                    : `Fila zerada em ${dataBR(projecao.dataConclusao)} (seg–sex, 8h/dia)`}
               </p>
             </div>
           </div>
@@ -274,17 +278,19 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
           </div>
 
           <div className="flex flex-col gap-1.5 lg:items-end shrink-0">
-            <div
-              className={`flex items-center gap-1.5 text-[11px] font-bold rounded-lg px-2.5 py-1 border ${
-                tendencia >= 0
-                  ? "text-emerald-700 bg-emerald-50 border-emerald-200"
-                  : "text-amber-800 bg-amber-50 border-amber-200"
-              }`}
-            >
-              {tendencia >= 0 ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
-              {fmtDec(ritmo.ritmo7)} m/dia nos últimos 7 dias úteis ({tendencia >= 0 ? "+" : ""}
-              {fmtDec(tendencia)}% vs média)
-            </div>
+            {ritmo.ritmo7 > 0 && (
+              <div
+                className={`flex items-center gap-1.5 text-[11px] font-bold rounded-lg px-2.5 py-1 border ${
+                  tendencia >= 0
+                    ? "text-emerald-700 bg-emerald-50 border-emerald-200"
+                    : "text-amber-800 bg-amber-50 border-amber-200"
+                }`}
+              >
+                {tendencia >= 0 ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
+                {fmtDec(ritmo.ritmo7)} m/dia nos últimos 7 dias úteis ({tendencia >= 0 ? "+" : ""}
+                {fmtDec(tendencia)}% vs média)
+              </div>
+            )}
             {projecao.gargalo === "colagem" ? (
               <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1">
                 <AlertTriangle className="w-3.5 h-3.5" />
@@ -298,12 +304,17 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
             ) : (
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
                 <Gauge className="w-3.5 h-3.5 text-slate-400" />
-                Perfilagem e colagem no mesmo ritmo
+                Perfilagem e colagem equilibradas
               </div>
             )}
             {projecao.gargalo === "colagem" && colagemNecessaria > 0 && (
               <p className="text-[10px] font-semibold text-slate-500 lg:text-right">
                 Para empatar com a perfilagem, a colagem precisaria de {fmt(colagemNecessaria)} m/dia útil
+              </p>
+            )}
+            {projecao.poucasAmostrasColagem && (
+              <p className="text-[10px] font-semibold text-amber-700 lg:text-right">
+                Atenção: apenas {ritmo.diasComColagem} dia(s) com colagem registrada na janela
               </p>
             )}
             <Link
@@ -317,7 +328,7 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
           <ProjecaoTrilha
-            titulo="Perfilagem (telhas a produzir)"
+            titulo="Perfilagem (falta perfilar)"
             icone={Ruler}
             tom="blue"
             metros={resumoProducao.total}
@@ -325,7 +336,7 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
             dias={projecao.diasPerfilagem}
             data={projecao.dataPerfilagem}
             extra={`${resumoProducao.porModelo.length} modelos`}
-            detalhe={`Base: velocidade de cada máquina enquanto roda · ${ritmo.diasTrabalhados} dias com produção desde ${dataBR(ritmo.inicioISO)}`}
+            detalhe={`Ritmo real da filial: ${fmt(ritmo.metros)} m perfilados ÷ ${ritmo.diasTrabalhados} dia(s) úteis com produção desde ${dataBR(ritmo.inicioISO)}`}
           />
           <ProjecaoTrilha
             titulo="Colagem (falta colar)"
@@ -336,53 +347,85 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
             dias={projecao.diasColagem}
             data={projecao.dataColagem}
             extra={`${fmt(resumoColagem.prontos)} m já perfilados`}
-            detalhe={
-              projecao.modoColagem === "velocidade"
-                ? `${fmt(projecao.metrosColagemPendente)} m dependem de perfilagem · ritmo medido da colagem: ${fmtDec(ritmo.maquinas?.COLAGEM?.metrosPorHoraMedido || 0)} m/h com a máquina rodando`
-                : projecao.modoColagem === "capacidade"
-                  ? `${fmt(projecao.metrosColagemPendente)} m dependem de perfilagem · projetado pelos melhores dias de colagem (${fmt(ritmo.capacidadeColagem)} m/dia), pois a saída atual de ${fmt(ritmo.colagemPorDiaTrabalhado)} m/dia reflete falta de material perfilado`
-                  : `Base: ${fmt(ritmo.metrosColagem)} m colados ÷ ${ritmo.diasTrabalhadosColagem} dias trabalhados`
-            }
+            detalhe={`${fmt(projecao.metrosColagemPendente)} m ainda dependem da perfilagem · base: ${fmt(ritmo.metrosColagem)} m colados ÷ ${ritmo.diasTrabalhadosColagem} dia(s) com colagem`}
           />
         </div>
 
-        <ColagemFilaDiaria
-          dias={filaColagemDias}
-          prontos={resumoColagem.prontos}
-          total={resumoColagem.total}
-        />
+        {resumoColagem.total > 0 && projecao.filaColagemDias.length > 0 && (
+          <ColagemFilaDiaria
+            dias={projecao.filaColagemDias}
+            prontos={resumoColagem.prontos}
+            total={resumoColagem.total}
+          />
+        )}
 
-        {maquinasFluxo.length > 0 && (
+        {maquinasCarga.length > 0 && (
           <div className="pt-2 border-t border-slate-100">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                <Activity className="w-3.5 h-3.5 text-slate-400" /> Fluxo por máquina · metros tirados
+                <Activity className="w-3.5 h-3.5 text-slate-400" /> Fluxo por máquina · carga operacional (clique para ver pedidos)
               </span>
               <span className="text-[10px] font-semibold text-slate-400">
-                jornada de {HORAS_POR_DIA_UTIL}h por dia (8h às 16h com 1h de almoço)
+                jornada de {HORAS_POR_DIA_UTIL}h/dia (seg–sex) · velocidade saneada sem outliers
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2">
-              {maquinasFluxo.map((m) => (
-                <div key={m.nome} className="rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2">
-                  <div className="flex items-center justify-between gap-2">
+              {maquinasCarga.map((m) => (
+                <button
+                  key={`${m.nome}-${m.tipo}`}
+                  type="button"
+                  onClick={() =>
+                    setGrupoDialog({
+                      origem: "maquina",
+                      titulo: m.tipo === "acabamento" ? `${m.nome} (Acabamento)` : `Fila da Máquina: ${m.nome}`,
+                      itens: m.itens,
+                      mHMedido: m.mHMedido,
+                      horasEstimadas: m.horasEstimadas,
+                      turnosEstimados: m.turnosEstimados,
+                    })
+                  }
+                  title={`Ver ${m.qtd} item(ns) na fila de ${m.nome}`}
+                  className={`text-left rounded-xl border px-3 py-2 transition-all hover:shadow-xs cursor-pointer ${
+                    m.maiorCarga
+                      ? "border-indigo-300 bg-indigo-50/40 hover:bg-indigo-50/70"
+                      : m.tipo === "acabamento"
+                        ? "border-amber-200 bg-amber-50/40 hover:bg-amber-50/70"
+                        : "border-slate-200 bg-slate-50/60 hover:bg-slate-100/70"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
                     <span className="text-[11px] font-black uppercase tracking-wide text-slate-700 truncate">
                       {m.nome}
                     </span>
-                    {m.dias !== null && (
-                      <span className="text-[10px] font-bold text-indigo-700 shrink-0">
-                        {fmt(m.dias)} d · {dataBR(m.data)}
+                    {m.maiorCarga ? (
+                      <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 shrink-0">
+                        Maior carga
+                      </span>
+                    ) : m.tipo === "acabamento" ? (
+                      <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 shrink-0">
+                        Acabamento
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold text-slate-500 shrink-0">
+                        {fmtDec(m.pctFila)}%
                       </span>
                     )}
                   </div>
-                  <div className="flex items-baseline gap-2 mt-0.5">
+                  <div className="flex items-baseline justify-between gap-2 mt-1">
                     <span className="text-sm font-black text-slate-800">
-                      {fmtDec(m.metrosPorDiaTrabalhado)} <span className="text-[10px] font-bold text-slate-400">m/dia</span>
+                      {fmt(m.fila)} <span className="text-[10px] font-bold text-slate-400">m</span>
                     </span>
-                    <span className="text-[11px] font-bold text-slate-500">{fmtDec(m.metrosPorHora)} m/h</span>
+                    <span className="text-[11px] font-bold text-slate-500">
+                      {m.mHMedido > 0 ? `${fmtDec(m.mHMedido)} m/h` : "sem tempo"}
+                    </span>
                   </div>
-                  {m.fila > 0 && <p className="text-[10px] font-semibold text-slate-500">fila: {fmt(m.fila)} m</p>}
-                </div>
+                  <p className="text-[10px] font-semibold text-slate-500 mt-0.5 flex items-center gap-1">
+                    <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                    {m.horasEstimadas !== null
+                      ? `~${fmtDec(m.horasEstimadas)}h (~${fmtDec(m.turnosEstimados)} turnos)`
+                      : `${m.qtd} item(ns) na fila`}
+                  </p>
+                </button>
               ))}
             </div>
           </div>
@@ -391,45 +434,71 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
         {porModelo.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 mr-1">
-              <Gauge className="w-3.5 h-3.5 text-slate-400" /> Previsão por modelo (nesta ordem)
+              <Gauge className="w-3.5 h-3.5 text-slate-400" /> Fila por modelo
             </span>
             {porModelo.map((m) => (
-              <div
+              <button
                 key={m.label}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white flex items-center gap-2"
+                type="button"
+                onClick={() =>
+                  setGrupoDialog({
+                    origem: "modelo",
+                    titulo: `Fila do Modelo: ${m.label}`,
+                    itens: m.itens || [],
+                  })
+                }
+                title={`Ver pedidos do modelo ${m.label}`}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:border-indigo-300 hover:bg-indigo-50/30 transition-colors flex items-center gap-2 cursor-pointer"
               >
                 <span className="text-[11px] font-bold uppercase tracking-wide text-slate-700">{m.label}</span>
-                <span className="text-[9px] font-bold uppercase tracking-wide text-slate-400">{m.maquina}</span>
                 <span className="text-sm font-black leading-none text-slate-800">{fmt(m.metros)} m</span>
-                <span className="text-[11px] font-semibold text-indigo-700">
-                  {fmt(m.dias)} d · {dataBR(m.data)}
-                </span>
-              </div>
+                <span className="text-[10px] font-bold text-slate-400">{fmtDec(m.pctFila)}%</span>
+              </button>
             ))}
           </div>
         )}
 
         <CalculoProjecaoDetalhe
-          maquinas={maquinasFluxo.filter((m) => m.nome !== "COLAGEM")}
-          colagem={{
+          geral={{
+            perfilagem: {
+              fila: resumoProducao.total,
+              ritmoDia: projecao.ritmoPerfilagem,
+              diasRegistro: ritmo.diasTrabalhados,
+              dias: projecao.diasPerfilagem,
+              data: projecao.dataPerfilagem,
+            },
+            colagem: {
+              fila: resumoColagem.total,
+              ritmoDia: projecao.ritmoColagem,
+              diasRegistro: ritmo.diasTrabalhadosColagem,
+              dias: projecao.diasColagem,
+              data: projecao.dataColagem,
+            },
+          }}
+          maquinas={maquinasCarga}
+          colagemVel={{
             amostras: ritmo.maquinas?.COLAGEM?.amostrasTempo || 0,
             mHMedido: ritmo.maquinas?.COLAGEM?.metrosPorHoraMedido || 0,
-            metrosPorDiaTrabalhado: projecao.ritmoColagem,
             fila: resumoColagem.total,
-            dias: projecao.diasColagem,
-            data: projecao.dataColagem,
+            horasEstimadas:
+              (ritmo.maquinas?.COLAGEM?.metrosPorHoraMedido || 0) > 0
+                ? +(resumoColagem.total / ritmo.maquinas.COLAGEM.metrosPorHoraMedido).toFixed(1)
+                : null,
+            turnosEstimados:
+              (ritmo.maquinas?.COLAGEM?.metrosPorHoraMedido || 0) > 0
+                ? +(resumoColagem.total / ritmo.maquinas.COLAGEM.metrosPorHoraMedido / HORAS_POR_DIA_UTIL).toFixed(1)
+                : null,
           }}
           jornada={HORAS_POR_DIA_UTIL}
           inicioISO={ritmo.inicioISO}
         />
 
         <p className="text-[10px] text-slate-400 font-medium">
-          Base: velocidade de cada máquina medida pelo tempo real de produção, contando só o tempo com a máquina rodando
-          (o tempo parado, sem pedido, não entra). Histórico sempre dos últimos 20 dias úteis; sem tempo registrado,
-          vale a média por dia trabalhado. Jornada de {HORAS_POR_DIA_UTIL}h (8h às 16h com 1h de almoço) para converter
-          em metros por hora
-          {ritmoGlobal ? " · ritmo de todas as filiais (histórico desta filial ainda é curto)" : ""}
-          {ritmo.diasComRegistro < ritmo.diasUteis * 0.5
+          Base: datas projetadas pelo ritmo real entregue por dia útil com apontamento (seg–sex, jornada de{" "}
+          {HORAS_POR_DIA_UTIL}h/dia, janela dos últimos 20 dias úteis desde {dataBR(ritmo.inicioISO)}). Velocidades por
+          máquina calculadas por Σ metros ÷ Σ horas rodando, descartando outliers de cronômetro
+          {ritmoGlobal ? " · ritmo consolidado de todas as filiais (histórico desta filial ainda é curto)" : ""}
+          {ritmo.diasComRegistro > 0 && ritmo.diasComRegistro < ritmo.diasUteis * 0.5
             ? ` · atenção: só ${ritmo.diasComRegistro} de ${ritmo.diasUteis} dias úteis tiveram apontamento`
             : ""}
           .
@@ -437,9 +506,11 @@ export default function ProjecaoTempoTelhasCard({ pedidos = [], pedidosOdoo = []
 
         <p className="text-[10px] text-slate-400 font-medium">
           Histórico recalculado todo dia às 05h
-          {snapshot?.gerado_em ? ` · última atualização ${dataBR(snapshot.gerado_em)} às ${horaBR(snapshot.gerado_em)}` : ""}.
+          {snapshot?.gerado_em ? ` · última atualização ${dataBR(snapshot.gerado_em)} às ${horaBR(snapshot.gerado_em)}` : " · calculado ao vivo"}.
         </p>
       </div>
+
+      <PedidosFilaMaquinaDialog grupo={grupoDialog} onClose={() => setGrupoDialog(null)} />
     </div>
   );
 }
