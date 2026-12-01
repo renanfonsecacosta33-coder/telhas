@@ -12,7 +12,9 @@ export default function BuscaPcpInput({ value, onChange, onClear, placeholder })
   const change = (text) => {
     setDraft(text);
     clearTimeout(pending.current);
-    pending.current = setTimeout(() => onChange(text), 180);
+    // Cada termo confirmado dispara uma consulta nova (fila + OPs). 400ms evita
+    // uma rajada de requisições a cada tecla, que estourava o limite por minuto.
+    pending.current = setTimeout(() => onChange(text), 400);
   };
   const clear = () => {
     clearTimeout(pending.current);

@@ -45,7 +45,7 @@ import {
 import useDistribuicaoPcp from "@/hooks/useDistribuicaoPcp"; import useProgramacaoPcp from "@/hooks/useProgramacaoPcp";
 import useFilaPaginada from "@/hooks/useFilaPaginada";
 import FilaPagination from "@/components/pcp/FilaPagination";
-import { montarConsultaPcp, buscarOpsDasOfs } from "@/lib/consultaFilaPcp"; import useFecharProduzidosPcp from "@/hooks/useFecharProduzidosPcp"; import useReconciliarDistribuicaoPcp from "@/hooks/useReconciliarDistribuicaoPcp"; import { pedidoComProducaoIniciada, pedidoNaoDistribuido, pedidoDistribuidoNaMaquina, OPCOES_MES } from "@/lib/filtroStatusPcp";
+import { montarConsultaPcp, buscarOpsDasOfs, assinaturaIds, filtrarPedidosPcp } from "@/lib/consultaFilaPcp"; import useFecharProduzidosPcp from "@/hooks/useFecharProduzidosPcp"; import useReconciliarDistribuicaoPcp from "@/hooks/useReconciliarDistribuicaoPcp"; import { pedidoComProducaoIniciada, pedidoNaoDistribuido, pedidoDistribuidoNaMaquina, OPCOES_MES } from "@/lib/filtroStatusPcp";
 import { getPesoOrdenacaoPrioridade, formatarDataProgramadaAmigavel, hasPrioridadeDefinida, montarUpdatesPrioridade, normalizarPrioridadeNivelNumerico } from "@/lib/prioridadeHelper";
 import ModalPrioridadeObrigatoria from "@/components/pcp/ModalPrioridadeObrigatoria";
 import { verificarEstoquePedido } from "@/lib/estoqueMaterialHelper";
@@ -370,30 +370,23 @@ export default function CentralPCP() {
     return lista;
   }, [pedidosRaw]);
 
+  // Chave compacta das OPs: um hash curto no lugar de milhares de ids evita
+  // hashear a chave de cache em todo render (o clique ficava pesado).
+  const assinaturaPedidos = useMemo(() => assinaturaIds(pedidos), [pedidos]);
+  const opcoesOps = { enabled: pedidos.length > 0, placeholderData: (prev) => prev, staleTime: 30000, retry: false, refetchOnWindowFocus: false };
   const { data: pedidosProducao = EMPTY_LIST } = useQuery({
-    queryKey: ["pedidos-producao-todos", pedidos.map(p => p.id).join(",")],
-    enabled: pedidos.length > 0,
-    queryFn: () => buscarOpsDasOfs(base44, "Pedido", pedidos),
-    placeholderData: (prev) => prev,
-    staleTime: 30000,
-    retry: false,
-    refetchOnWindowFocus: false
+    queryKey: ["pedidos-producao-todos", assinaturaPedidos], ...opcoesOps,
+    queryFn: () => buscarOpsDasOfs(base44, "Pedido", pedidos)
   });
-
   const { data: ordensCD = EMPTY_LIST } = useQuery({
-    queryKey: ["ordens-cd-todos", pedidos.map(p => p.id).join(",")],
-    enabled: pedidos.length > 0,
+    queryKey: ["ordens-cd-todos", assinaturaPedidos], ...opcoesOps,
     queryFn: async () => {
       const [maquinasCD, desbCD] = await Promise.all([
         buscarOpsDasOfs(base44, "OrdemMaquinaCD", pedidos).catch(() => []),
         buscarOpsDasOfs(base44, "OrdemDesbobinadeira", pedidos).catch(() => []),
       ]);
       return [...maquinasCD, ...desbCD];
-    },
-    placeholderData: (prev) => prev,
-    staleTime: 30000,
-    retry: false,
-    refetchOnWindowFocus: false
+    }
   });
 
   useFecharProduzidosPcp({ pedidos, pedidosProducao, ordensCD, queryKey: filaPcp.queryKey }); useReconciliarDistribuicaoPcp({ pedidos, pedidosProducao, ordensCD, queryKey: filaPcp.queryKey });
@@ -1877,141 +1870,13 @@ export default function CentralPCP() {
   }, [pedidosBaseFiltros]);
 
   // Filtros + busca (agora aplicado sobre pedidosBaseFiltros que já contempla o período selecionado)
-  const pedidosFiltrados = pedidosBaseFiltros.filter(p => {
-    const entregue = isPedidoEntregue(p);
-    const concluido = isPedidoConcluido(p);
-    const diag = mapaExecucaoPorId.get(p.id);
+  const pedidosFiltrados = useMemo(() => filtrarPedidosPcp({
+    pedidos: pedidosBaseFiltros, filtro, filtroPrioridade, filtroVendedor, filtroSetor, filtroMaterial,
+    busca: buscaDebounced, tipoBusca, mapaExecucaoPorId, numerosComAmbosSetores, estoqueContext
+  }), [pedidosBaseFiltros, filtro, filtroPrioridade, filtroVendedor, filtroSetor, filtroMaterial, buscaDebounced, tipoBusca, mapaExecucaoPorId, numerosComAmbosSetores, estoqueContext]);
 
-    if (filtro === "entregue") {
-      if (!entregue) return false;
-    } else if (filtro === "ativos") {
-      if (concluido || entregue) return false;
-    } else if (filtro === "concluido") {
-      if (!concluido || entregue) return false;
-    } else if (filtro === "produzindo_agora") {
-      if (concluido || entregue || !diag?.produzindoAgora) return false;
-    } else if (filtro === "aguardando_maquina") {
-      if (concluido || entregue || !diag?.aguardandoInicio) return false;
-    } else if (filtro === "pendente_distribuicao") {
-      if (concluido || entregue || !pedidoNaoDistribuido(p, diag)) return false;
-    } else if (filtro === "distribuido") { if (concluido || entregue || !pedidoDistribuidoNaMaquina(p, diag)) return false;
-    } else if (filtro === "producao_iniciada") { if (concluido || entregue || !pedidoComProducaoIniciada(p, diag)) return false;
-    } else if (filtro === "em_producao") {
-      if (concluido || entregue || p.status_pcp !== "em_producao") return false;
-    } else if (filtro !== "todos") {
-      if (p.status_pcp !== filtro) return false;
-    }
-
-    // Filtro por Prioridade e Rota Logística
-    if (filtroPrioridade !== "todos") {
-      const isRetira = Boolean(p.cliente_retira_agora || p.cliente_retira || p.prioridade_tipo === "RETIRA_AGORA");
-      const isRota = Boolean(p.carga_rota || p.prioridade_tipo === "ROTA");
-      const isAlta = Boolean(p.prioridade || (p.prioridade_nivel && Number(p.prioridade_nivel) <= 2));
-      if (filtroPrioridade === "retira_agora" && !isRetira) return false;
-      if (filtroPrioridade === "rota" && !isRota) return false;
-      if (filtroPrioridade === "alta" && !isAlta) return false;
-    }
-
-    // Filtro por Vendedor
-    if (filtroVendedor !== "todos") {
-      const vNome = (p.vendedor_nome || "").trim();
-      if (filtroVendedor === "Sem Vendedor Definido") {
-        if (vNome) return false;
-      } else if (vNome !== filtroVendedor) {
-        return false;
-      }
-    }
-
-    // Filtro por Setor Industrial (Telhas / Corte e Dobra / Frisadas / Ambos)
-    if (filtroSetor !== "todos") {
-      const g = classGrupo(p);
-      const temTelha = (p.itens_telha_count || 0) > 0 || g === "telha";
-      const temCD = (p.itens_cd_count || 0) > 0 || g === "cd";
-      const temFrisada = (p.itens_frisada_count || 0) > 0 || String(p.itens_json || "").toLowerCase().includes("frisad");
-      const numPed = p.numero_pedido || `AVULSO_${p.id}`;
-      const ehMisto = numerosComAmbosSetores.has(numPed);
-
-      if (filtroSetor === "telhas" && !temTelha) return false;
-      if (filtroSetor === "corte_dobra" && !temCD) return false;
-      if (filtroSetor === "frisadas" && !temFrisada) return false;
-      if (filtroSetor === "ambos" && !ehMisto) return false;
-    }
-
-    // Filtro por Matéria-Prima em Estoque
-    if (filtroMaterial !== "todos") {
-      const diag = verificarEstoquePedido(p, estoqueContext);
-      const temMaterial = diag.statusGeral === "ok" || diag.statusGeral === "desbobinar";
-      if (filtroMaterial === "com_material" && !temMaterial) return false;
-      if (filtroMaterial === "sem_material" && temMaterial) return false;
-    }
-
-    if (!buscaDebounced || !buscaDebounced.trim()) return true;
-    const q = buscaDebounced.toLowerCase().trim();
-
-    if (tipoBusca === "cliente") {
-      return String(p.cliente_nome || "").toLowerCase().includes(q);
-    }
-
-    if (tipoBusca === "vendedor") {
-      return String(p.vendedor_nome || "").toLowerCase().includes(q);
-    }
-
-    if (tipoBusca === "numero_pedido") {
-      return (
-        String(p.numero_pedido || "").toLowerCase().includes(q) ||
-        String(p.numero_oc || "").toLowerCase().includes(q) ||
-        String(p.of_nome || "").toLowerCase().includes(q) ||
-        String(p.of_odoo_id || "").toLowerCase().includes(q) ||
-        String(p.odoo_id || "").toLowerCase().includes(q)
-      );
-    }
-
-    const itensTexto = (() => {
-      try {
-        const arr = typeof p.itens_json === "string" ? JSON.parse(p.itens_json || "[]") : (p.itens || []);
-        return arr.map(i => `${i.produto || ""} ${i.descricao || ""} ${i.modelo || ""} ${i.tipo || ""} ${i.maquina || ""}`).join(" ");
-      } catch { return ""; }
-    })();
-
-    if (tipoBusca === "modelo") {
-      return (
-        String(p.descricao || "").toLowerCase().includes(q) ||
-        String(p.identificacao_1 || "").toLowerCase().includes(q) ||
-        String(p.identificacao_2 || "").toLowerCase().includes(q) ||
-        itensTexto.toLowerCase().includes(q)
-      );
-    }
-
-    // tipoBusca === "todos"
-    return (
-      String(p.numero_pedido || "").toLowerCase().includes(q) ||
-      String(p.numero_oc || "").toLowerCase().includes(q) ||
-      String(p.of_nome || "").toLowerCase().includes(q) ||
-      String(p.of_odoo_id || "").toLowerCase().includes(q) ||
-      String(p.odoo_id || "").toLowerCase().includes(q) ||
-      String(p.identificacao_1 || "").toLowerCase().includes(q) ||
-      String(p.identificacao_2 || "").toLowerCase().includes(q) ||
-      String(p.descricao || "").toLowerCase().includes(q) ||
-      String(p.cliente_nome || "").toLowerCase().includes(q) ||
-      String(p.vendedor_nome || "").toLowerCase().includes(q) ||
-      itensTexto.toLowerCase().includes(q)
-    );
-  }).sort((a, b) => {
-    if (filtro === "concluido" || filtro === "entregue") {
-      return new Date(b.data_recebimento || 0).getTime() - new Date(a.data_recebimento || 0).getTime();
-    }
-    // 1º: Prioridade 1 a 5 (P1 é a mais urgente absoluta!)
-    const priDiff = getPesoOrdenacaoPrioridade(a) - getPesoOrdenacaoPrioridade(b);
-    if (priDiff !== 0) return priDiff;
-
-    // 2º: FIFO por data_recebimento (mais antigo primeiro)
-    const da = new Date(a.data_recebimento || 0).getTime();
-    const db = new Date(b.data_recebimento || 0).getTime();
-    return da - db;
-  });
-
-  const pedidosAtivosEmTodos = filtro === "todos" ? pedidosFiltrados.filter(p => !isPedidoConcluido(p) && !isPedidoEntregue(p)) : pedidosFiltrados;
-  const pedidosConcluidosEmTodos = filtro === "todos" ? pedidosFiltrados.filter(p => isPedidoConcluido(p) || isPedidoEntregue(p)) : [];
+  const pedidosAtivosEmTodos = useMemo(() => (filtro === "todos" ? pedidosFiltrados.filter(p => !isPedidoConcluido(p) && !isPedidoEntregue(p)) : pedidosFiltrados), [pedidosFiltrados, filtro]);
+  const pedidosConcluidosEmTodos = useMemo(() => (filtro === "todos" ? pedidosFiltrados.filter(p => isPedidoConcluido(p) || isPedidoEntregue(p)) : []), [pedidosFiltrados, filtro]);
 
   // Agrupa pedidos por numero_pedido mantendo a ordenação de prioridade/FIFO
   // Quando visualizando 'todos os registros', exibe todos os pedidos retornados (ativos e concluídos juntos)
