@@ -31,6 +31,7 @@ import { calcularCustoOrdem } from "@/lib/custoPedidoHelper";
 import { executarAutoReparoMetragens } from "@/lib/repararMetragensAnormaisHelper";
 import { getItens, prepararPresetNovaOrdemTelhas } from "@/lib/pedidoOdooHelper";
 import { isTelhaBandeja } from "@/lib/bandejaHelper";
+import { modeloColagem } from "@/lib/colagemResumoHelper";
 import { toast } from "sonner";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, Legend, PieChart, Pie
@@ -271,6 +272,14 @@ export default function DashboardTelhas() {
 
     return Math.round(metrosOdoo * 10) / 10;
   }, [ordensPeriodo, odooPeriodo]);
+
+  // 1b. Metros efetivamente colados no período (telhas que passam pela colagem)
+  const metrosColados = useMemo(() => {
+    const colados = ordensPeriodo
+      .filter(o => o.status === "finalizado" && modeloColagem(o))
+      .reduce((sum, o) => sum + calcularMetrosPedido(o), 0);
+    return Math.round(colados * 10) / 10;
+  }, [ordensPeriodo]);
 
   // 2. Metros de Hoje para cálculo da meta diária
   const metrosHoje = useMemo(() => {
@@ -676,24 +685,45 @@ export default function DashboardTelhas() {
           />
 
           {/* 1. KPIS PRINCIPAIS (HERO GRID) */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* Metros no Período */}
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
+            {/* Total de Metros Tirados */}
             <div
               onClick={() => setKpiDetail("metros")}
               className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-xs hover:shadow-md transition-all cursor-pointer flex items-center justify-between"
             >
               <div>
-                <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Metragem no Período</p>
+                <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total de Metros Tirados</p>
                 <div className="flex items-baseline gap-1 mt-1">
                   <span className="text-2xl sm:text-3xl font-black text-blue-600 tracking-tight">
                     {metrosPeriodo.toLocaleString("pt-BR")}
                   </span>
                   <span className="text-xs font-bold text-slate-400">metros</span>
                 </div>
-                <p className="text-[11px] text-slate-400 mt-1 font-medium">Finalizados no período selecionado</p>
+                <p className="text-[11px] text-slate-400 mt-1 font-medium">Perfilados no período selecionado</p>
               </div>
               <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600">
                 <Ruler className="w-6 h-6" />
+              </div>
+            </div>
+
+            {/* Total de Metros Colados */}
+            <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-xs flex items-center justify-between">
+              <div>
+                <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total de Metros Colados</p>
+                <div className="flex items-baseline gap-1 mt-1">
+                  <span className="text-2xl sm:text-3xl font-black text-rose-600 tracking-tight">
+                    {metrosColados.toLocaleString("pt-BR")}
+                  </span>
+                  <span className="text-xs font-bold text-slate-400">metros</span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1 font-medium">
+                  {metrosPeriodo > 0
+                    ? `${Math.round((metrosColados / metrosPeriodo) * 100)}% do total tirado`
+                    : "Telhas com EPS, manta e bandeja"}
+                </p>
+              </div>
+              <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600">
+                <Snowflake className="w-6 h-6" />
               </div>
             </div>
 
@@ -726,14 +756,14 @@ export default function DashboardTelhas() {
               className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-xs hover:shadow-md transition-all cursor-pointer flex items-center justify-between"
             >
               <div>
-                <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Finalizados no Período</p>
+                <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total de Pedidos Feitos</p>
                 <div className="flex items-baseline gap-1 mt-1">
                   <span className="text-2xl sm:text-3xl font-black text-emerald-600 tracking-tight">
                     {finalizadosPeriodo}
                   </span>
-                  <span className="text-xs font-bold text-slate-400">pedidos concluídos</span>
+                  <span className="text-xs font-bold text-slate-400">pedidos</span>
                 </div>
-                <p className="text-[11px] text-slate-400 mt-1 font-medium">Prontos para expedição e entrega</p>
+                <p className="text-[11px] text-slate-400 mt-1 font-medium">Concluídos no período selecionado</p>
               </div>
               <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600">
                 <CheckCircle2 className="w-6 h-6" />
