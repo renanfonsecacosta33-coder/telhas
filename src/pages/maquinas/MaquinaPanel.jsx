@@ -110,7 +110,7 @@ export function isPedidoConcluidoNaMaquina(p, maquina) {
   // 1. Em perfiladeiras (TP-40, TP-25, etc.), se a ordem já avançou para a Colagem,
   // ou está aguardando colagem, ou teve sua perfilação concluída:
   // ela é 100% considerada CONCLUÍDA nesta perfiladeira (fica na aba Concluídos)
-  if (mAtualNorm === "COLAGEM" || p.status === "aguardando_colagem" || p.perfilacao_concluida) {
+  if (mPainelNorm !== "CUMEEIRA" && (mAtualNorm === "COLAGEM" || p.status === "aguardando_colagem" || p.perfilacao_concluida)) {
     return true;
   }
 
@@ -410,15 +410,11 @@ export default function MaquinaPanel({ maquina }) {
       const ehCumeeira = (p.produto === "CUMEEIRA") ||
         /\bCUMEEIRA\b/i.test(`${p.item_produto || ""} ${p.modelo || ""} ${p.observacoes || ""} ${p.observacoes_odoo || ""}`);
 
-      // Se estamos em máquina de telhas (TP-25, TP-40, Colonial, etc.) e NÃO é a máquina CUMEEIRA:
-      // Cumeeiras NUNCA devem aparecer nesta máquina!
-      if (targetNorm !== "CUMEEIRA" && ehCumeeira) {
-        return false;
-      }
-
-      // Se estamos na tela da CUMEEIRA:
-      if (targetNorm === "CUMEEIRA") {
-        return ehCumeeira || mNorm === "CUMEEIRA" || String(p.maquina || "").toUpperCase().includes("CUMEEIRA");
+      // CUMEEIRA: nasce na máquina de telha (perfilação) e só depois entra na máquina CUMEEIRA.
+      if (ehCumeeira) {
+        const cumeeiraPerfilada = Boolean(p.perfilacao_concluida) || p.status === "aguardando_cumeeira" || mNorm === "CUMEEIRA";
+        if (targetNorm === "CUMEEIRA") return cumeeiraPerfilada;
+        if (cumeeiraPerfilada) return false;
       }
 
       // Se estamos em máquina perfiladeira (TP-40, BANDEJA, etc.):
@@ -647,6 +643,40 @@ export default function MaquinaPanel({ maquina }) {
       return;
     }
 
+    // 🔁 CUMEEIRA: finalizar na máquina de telha conclui apenas a perfilação.
+    // A OP volta para a fila como pendente, já na máquina CUMEEIRA, preservando a origem.
+    const ehCumeeiraOp = String(pedido.produto || "").toUpperCase() === "CUMEEIRA" ||
+      /\bCUMEEIRA\b/i.test(`${pedido.item_produto || ""} ${pedido.modelo || ""}`);
+    const envioParaCumeeira = ehCumeeiraOp && novoStatus === "finalizado" && !extraData?.atendido_estoque &&
+      maquinaNorm(pedido.maquina) !== "CUMEEIRA" && !pedido.perfilacao_concluida;
+    if (envioParaCumeeira) {
+      const { data_finalizacao, foto_finalizacao_url, ...restoFinal } = extraData || {};
+      removerTravaFinalizacaoLocal(pedido.id);
+      // O apontamento deixa de ser "finalização" e passa a ser conclusão da perfilação
+      try {
+        const histFinal = JSON.parse(restoFinal.historico_alteracoes || "[]");
+        if (Array.isArray(histFinal) && histFinal.length > 0) {
+          const ultimo = histFinal[histFinal.length - 1];
+          if (ultimo && (ultimo.acao === "finalizacao" || ultimo.acao === "finalizado")) {
+            ultimo.acao = "etapa_concluida";
+            ultimo.acao_label = "Concluiu perfilação → Enviou para Cumeeira";
+          }
+          restoFinal.historico_alteracoes = JSON.stringify(histFinal);
+        }
+      } catch {}
+      novoStatus = "pendente";
+      extraData = {
+        ...restoFinal,
+        maquina: "CUMEEIRA",
+        maquina_origem: pedido.maquina_origem || pedido.maquina,
+        data_perfilacao: pedido.data_perfilacao || format(new Date(), "yyyy-MM-dd"),
+        hora_perfilacao: pedido.hora_perfilacao || new Date().toISOString(),
+        perfilacao_concluida: true,
+        inicio_producao_ts: null,
+      };
+      toast.success(`OP #${pedido.numero_pedido || ""} perfilada — seguiu para a máquina CUMEEIRA.`);
+    }
+
     // 🔒 FINALIZADO É DEFINITIVO: reabrir uma OP já finalizada só com PIN do gestor.
     if (pedido.status === "finalizado" && novoStatus !== "finalizado" && !extraData?._reaberturaAutorizada) {
       setReaberturaPendente({ pedido, novoStatus, extraData });
@@ -658,7 +688,7 @@ export default function MaquinaPanel({ maquina }) {
 
     // 🛡️ TRAVA SÍNCRONA LOCALSTORAGE ANTI-REGRESSÃO:
     // Salva antes de qualquer requisição de rede para garantir integridade mesmo se a conexão falhar ou houver reload/deploy imediato.
-    if (novoStatus === "finalizado" || novoStatus === "aguardando_colagem" || extraData?.perfilacao_concluida) {
+    if (!envioParaCumeeira && (novoStatus === "finalizado" || novoStatus === "aguardando_colagem" || extraData?.perfilacao_concluida)) {
       registrarFinalizacaoLocal(pedido.id, {
         numero_pedido: pedido.numero_pedido,
         maquina: maquina || pedido.maquina,
@@ -680,7 +710,7 @@ export default function MaquinaPanel({ maquina }) {
         ? ["finalizado", "Atendido pelo Estoque Físico"]
         : ["finalizado", "Finalizou Pedido"],
       aguardando_colagem: ["status_alterado", "Enviado para Colagem"],
-      pendente: ["status_alterado", `Retornou para Pendente`],
+      pendente: envioParaCumeeira ? ["etapa_concluida", "Concluiu perfilação → Enviou para Cumeeira"] : ["status_alterado", `Retornou para Pendente`],
       cancelado: ["status_alterado", "Cancelado"],
     };
     const [acao, label] = acaoMap[novoStatus] || ["status_alterado", `Status → ${STATUS_LABELS_TELHAS[novoStatus] || novoStatus}`];
@@ -727,6 +757,13 @@ export default function MaquinaPanel({ maquina }) {
     return pedidos.filter(p => {
       // 0. Cancelados nunca devem aparecer na fila de produção da máquina
       if (p.status === "cancelado" || p.status_pcp === "cancelado") return false;
+
+      // MÁQUINA CUMEEIRA: toda cumeeira já perfilada na máquina de telha entra na fila de hoje
+      if (targetNorm === "CUMEEIRA") {
+        const maqOp = maquinaNorm(p.maquina);
+        const ehCumeeiraPedido = String(p.produto || "").toUpperCase() === "CUMEEIRA" || /\bCUMEEIRA\b/i.test(`${p.item_produto || ""} ${p.modelo || ""}`);
+        if (ehCumeeiraPedido && (p.perfilacao_concluida || maqOp === "CUMEEIRA") && p.status !== "finalizado") return true;
+      }
 
       // REGRA DE OURO PARA MÁQUINA DE COLAGEM:
       // Todo pedido que já teve a perfilação tirada e está aguardando colagem

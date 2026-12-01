@@ -179,17 +179,15 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
     const ehComEps = !ehCumeeira && (PRODUTOS_COM_EPS.includes(prodFinal) && Boolean(epsDetectado));
     const maqPerfil = pOriginal.maquina_origem || detectarMaquinaTelha(pOriginal) || (pOriginal.modelo?.toLowerCase().includes("colonial") ? "COLONIAL" : pOriginal.modelo?.includes("25") ? "TP - 25" : "TP - 40");
 
-    // Se é cumeeira, a máquina SEMPRE é CUMEEIRA
-    // Se é telha simples, NUNCA permite ficar em colagem ou com status de colagem
-    // Se ela já foi perfilada ou estava em aguardando_colagem, para telha simples ela está FINALIZADA!
     const isColagemAtiva = maquina === "COLAGEM" || pOriginal.maquina === "COLAGEM" || pOriginal.status === "aguardando_colagem";
     const jaPerfilada = Boolean(pOriginal.perfilacao_concluida || pOriginal.data_perfilacao || pOriginal.status === "aguardando_colagem");
     const statusAjustado = (!ehComEps && (pOriginal.status === "aguardando_colagem" || pOriginal.maquina === "COLAGEM"))
       ? (jaPerfilada ? "finalizado" : "pendente")
       : (pOriginal.status || presets.status || "pendente");
 
+    // Cumeeira: só é CUMEEIRA depois de perfilada na máquina de telha
     const maquinaAjustada = ehCumeeira
-      ? "CUMEEIRA"
+      ? ((pOriginal.perfilacao_concluida || String(pOriginal.maquina || "").toUpperCase() === "CUMEEIRA") ? "CUMEEIRA" : (pOriginal.maquina || "TP - 40"))
       : (!ehComEps && pOriginal.maquina === "COLAGEM")
       ? maqPerfil
       : (ehComEps && isColagemAtiva)
@@ -669,7 +667,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
   ).sort((a, b) => String(a.codigo || "").localeCompare(String(b.codigo || ""), undefined, { numeric: true })), [todasBobinas, unidadePedido]);
 
   const exigeDuasBobinas = p.produto === "TELHA + EPS + TELHA";
-  const precisaEscolherBobina = p.status === "pendente" && p.maquina !== "COLAGEM";
+  const precisaEscolherBobina = p.status === "pendente" && p.maquina !== "COLAGEM" && p.maquina !== "CUMEEIRA";
   const bobinaEscolhida = !precisaEscolherBobina || (Boolean(bobSelSupId) && (!exigeDuasBobinas || Boolean(mesmaBobina ? bobSelSupId : bobSelInfId)));
 
   const textoBobinaPorId = (id) => {
@@ -807,7 +805,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
   // Indica se este pedido foi tirado/perfilado nesta máquina e seguiu para a colagem/próxima etapa
   const isPerfiladoNestaMaquina = Boolean(
     mPainelNorm &&
-    mPainelNorm !== "COLAGEM" &&
+    mPainelNorm !== "COLAGEM" && mPainelNorm !== "CUMEEIRA" &&
     (
       mAtualNorm === "COLAGEM" ||
       p.status === "aguardando_colagem" ||
@@ -881,7 +879,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
     }
 
     // Validação de etiqueta antes de iniciar (exigência configurável em Configurações)
-    if (regras.exigirEtiquetaBobina && !temVariacoes && p.maquina !== "COLAGEM" && p.validacao_etiqueta_status !== "aprovado") {
+    if (regras.exigirEtiquetaBobina && !temVariacoes && p.maquina !== "COLAGEM" && p.maquina !== "CUMEEIRA" && p.validacao_etiqueta_status !== "aprovado") {
       setValidacaoEtiquetaOpen(true);
       return;
     }
@@ -2485,7 +2483,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
                       ? "✓ Finalizar Bandeja Inferior → Enviar para Colagem"
                       : isBandejaMultiEtapa && p.maquina === "COLAGEM"
                       ? "✓ Finalizar Colagem Bandeja"
-                      : precisaColagem ? "Finalizar → Colagem" : "✓ Finalizar"}
+                      : precisaColagem ? "Finalizar → Colagem" : (isCumeeira && p.maquina !== "CUMEEIRA") ? "✓ Finalizar → Cumeeira" : "✓ Finalizar"}
                   </Button>
                   {isCumeeira && (
                     <Button

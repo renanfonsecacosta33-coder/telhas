@@ -9,6 +9,7 @@ import { opDaMesmaOf } from "@/lib/opVinculoSeguro";
 import {
   detectarTipoProdutoTelha,
   detectarMaquinaTelha,
+  detectarPerfiladeiraCumeeira,
   detectarEspessura,
   detectarOrigemAco,
   getItens
