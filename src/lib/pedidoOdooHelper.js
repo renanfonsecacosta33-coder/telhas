@@ -268,10 +268,9 @@ export function normalizarUnidadeMedidaItem(item, setorHint = null) {
   const textoCompleto = `${prod} ${desc}`.toUpperCase();
   const rawUnidade = String(item.unidade || item.uom || item.product_uom || "").trim().toUpperCase();
 
-  // 0. Soberania da unidade comercial do Odoo: se a cotação/pedido veio expressamente em KG, respeitar KG!
-  if (["KG", "KGS", "QUILO", "QUILOS"].includes(rawUnidade)) {
-    return "KG";
-  }
+  // 0. A unidade é herdada do Odoo: se a OF veio em MT (metros) ou KG, é isso que aparece.
+  if (["MT", "M", "MTS", "METRO", "METROS"].includes(rawUnidade)) return "MT";
+  if (["KG", "KGS", "QUILO", "QUILOS"].includes(rawUnidade)) return "KG";
 
   // 1. Detecção explícita no texto do produto/descrição (padrão oficial de cadastro no Odoo AJL)
   // Ex: "Frisada V Ch 28 (0,43) POR METRO (Padrão - BR)"
@@ -301,8 +300,7 @@ export function normalizarUnidadeMedidaItem(item, setorHint = null) {
   if (
     /\(PADR[AÃ]O\s*-\s*KG\)/i.test(textoCompleto) ||
     /\[PADR[AÃ]O\s*-\s*KG\]/i.test(textoCompleto) ||
-    /\bPADR[AÃ]O\s*-\s*KG\b/i.test(textoCompleto) ||
-    /\b\d+([,\.]\d+)?\s*KG\b/i.test(textoCompleto)
+    /\bPADR[AÃ]O\s*-\s*KG\b/i.test(textoCompleto)
   ) {
     return "KG";
   }

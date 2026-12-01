@@ -114,9 +114,9 @@ function normalizarUnidadeMedidaOdoo(it: any): string {
   const textoCompleto = `${prod} ${desc}`.toUpperCase();
   const rawUnidade = String(it.unidade || it.uom || it.product_uom || "").trim().toUpperCase();
 
-  if (["KG", "KGS", "QUILO", "QUILOS"].includes(rawUnidade)) {
-    return "KG";
-  }
+  // A unidade é herdada do Odoo: se a OF veio em MT (metros) ou KG, é isso que fica gravado.
+  if (["MT", "M", "MTS", "METRO", "METROS"].includes(rawUnidade)) return "MT";
+  if (["KG", "KGS", "QUILO", "QUILOS"].includes(rawUnidade)) return "KG";
 
   if (
     /\(PADR[AÃ]O\s*-\s*BR\)/i.test(textoCompleto) ||
