@@ -12,7 +12,7 @@ import { base44 } from "@/api/base44Client";
 import ValidacaoEtiquetaTelhasDialog from "@/components/producao/ValidacaoEtiquetaTelhasDialog";
 import ConfirmarInicioDialog from "@/components/producao/ConfirmarInicioDialog";
 import ConferirBobinaItemDialog from "@/components/producao/ConferirBobinaItemDialog";
-import FinalizarItemVariacaoDialog from "@/components/producao/FinalizarItemVariacaoDialog"; import FotoFinalizacaoColagem from "@/components/producao/FotoFinalizacaoColagem";
+import FinalizarItemVariacaoDialog from "@/components/producao/FinalizarItemVariacaoDialog";
 import IniciarOpOperadoresDialog from "@/components/producao/IniciarOpOperadoresDialog";
 import ItensVariacoesTelhas from "@/components/producao/ItensVariacoesTelhas";
 import PainelBobinaInferior from "@/components/producao/PainelBobinaInferior";
@@ -802,7 +802,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
   const mAtualNorm = maquinaNorm(p.maquina);
   const mPainelNorm = maquinaNorm(maquina);
   const mOrigemNorm = maquinaNorm(p.maquina_origem);
-  const isPainelColagem = mPainelNorm === "COLAGEM" || mAtualNorm === "COLAGEM" || p.status === "aguardando_colagem"; const permiteFotoFinalizacao = (mPainelNorm || mAtualNorm) === "COLAGEM";
+  const isPainelColagem = mPainelNorm === "COLAGEM" || mAtualNorm === "COLAGEM" || p.status === "aguardando_colagem"; const permiteFotoFinalizacao = false; // Fotos de finalização desativadas em todas as etapas
   const precisaColagem = temEpsReal && !isPainelColagem;
   // TELHA BANDEJA: fluxo multi-etapa sequencial estrito (TP-40/Colonial → BANDEJA → COLAGEM)
   const isBandejaMultiEtapa = isTelhaBandeja(p);
@@ -1410,7 +1410,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
       setTelhasSandwichDialog(true);
       return;
     }
-    // Confirma a metragem. Foto de finalização temporariamente somente na colagem.
+    // Confirma a metragem. Não há mais foto de finalização.
     const metrosIniciais = (totaisProducaoPCP.metros > 0 ? totaisProducaoPCP.metros : p.metragem_planejada) || "";
     setMetragemReal(metrosIniciais.toString());
     setFotoFinalizacaoUrl(permiteFotoFinalizacao ? (p.foto_finalizacao_url || "") : "");
@@ -2873,8 +2873,6 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
                   </Button>
                 )}
               </div>
-
-              {permiteFotoFinalizacao && <FotoFinalizacaoColagem fotoUrl={fotoFinalizacaoUrl} uploading={uploadingFoto} inputRef={cameraFinalizacaoInputRef} onUpload={handleUploadFoto} onRemover={() => setFotoFinalizacaoUrl("")} />}
             </div>
             <DialogFooter>
               <Button variant="outline" disabled={salvandoFinalizacao} onClick={() => setMetragemDialog(false)}>Cancelar</Button>
