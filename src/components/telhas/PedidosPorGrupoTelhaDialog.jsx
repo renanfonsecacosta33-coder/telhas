@@ -1,6 +1,7 @@
-import React from "react";
+import React, { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Globe2, Palette, AlertTriangle, CheckCircle2 } from "lucide-react";
+import VisualizadorPdfModal from "@/components/pcp/VisualizadorPdfModal";
+import { Globe2, Palette, AlertTriangle, CheckCircle2, FileText } from "lucide-react";
 
 const fmt = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
 
@@ -22,6 +23,7 @@ const STATUS = {
 
 /** Lista os pedidos de telha por trás de um grupo de origem ou de cor do card "Telhas a Produzir". */
 export default function PedidosPorGrupoTelhaDialog({ grupo, onClose }) {
+  const [pdfAberto, setPdfAberto] = useState(null);
   const itens = grupo?.itens || [];
   const Icone = grupo?.tipo === "Cor" ? Palette : Globe2;
   const total = itens.reduce((soma, i) => soma + (Number(i.metros) || 0), 0);
@@ -68,6 +70,16 @@ export default function PedidosPorGrupoTelhaDialog({ grupo, onClose }) {
                         {item.unidade || "—"} · entrega {dataBR(item.data_prevista)}
                       </p>
                     </div>
+                    {item.pdf_url && (
+                      <button
+                        type="button"
+                        onClick={() => setPdfAberto({ url: item.pdf_url, numero: item.numero_pedido })}
+                        title="Abrir o PDF do pedido (Central PCP)"
+                        className="shrink-0 inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-1 rounded border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700 transition-colors"
+                      >
+                        <FileText className="w-3.5 h-3.5" /> PDF
+                      </button>
+                    )}
                     <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded border shrink-0 ${status.cls}`}>
                       {status.label}
                     </span>
@@ -94,6 +106,13 @@ export default function PedidosPorGrupoTelhaDialog({ grupo, onClose }) {
           )}
         </div>
       </DialogContent>
+
+      <VisualizadorPdfModal
+        open={!!pdfAberto}
+        onOpenChange={(v) => !v && setPdfAberto(null)}
+        pdfUrl={pdfAberto?.url || ""}
+        numeroPedido={pdfAberto?.numero || ""}
+      />
     </Dialog>
   );
 }

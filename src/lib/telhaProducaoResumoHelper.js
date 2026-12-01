@@ -117,6 +117,19 @@ export function resumirTelhasAProduzir({ pedidos = [], pedidosOdoo = [], bobinas
     }
   };
 
+  // PDF do pedido (o mesmo da Central PCP) indexado por OF e por pedido, para abrir no detalhe do card
+  const pdfPorPedidoOdoo = new Map();
+  const pdfPorOfOdoo = new Map();
+  (pedidosOdoo || []).forEach((o) => {
+    if (!o) return;
+    const url = o.pdf_pedido_url || o.pdf_url || "";
+    if (!url) return;
+    pdfPorPedidoOdoo.set(o.id, url);
+    if (o.of_odoo_id) pdfPorOfOdoo.set(`of:${o.of_odoo_id}`, url);
+  });
+  const pdfDoPedido = (p) =>
+    pdfPorPedidoOdoo.get(p?.pedido_odoo_id) || pdfPorOfOdoo.get(`of:${p?.of_odoo_id}`) || "";
+
   // 1. Chão de fábrica (verdade física da produção)
   const ofsComPedido = new Set();
   (pedidos || []).forEach((p) => {
@@ -146,6 +159,7 @@ export function resumirTelhasAProduzir({ pedidos = [], pedidosOdoo = [], bobinas
       status: p.status || "",
       unidade: p.unidade || "",
       data_prevista: p.data_prevista || p.data || "",
+      pdf_url: pdfDoPedido(p),
     });
   });
 
@@ -185,6 +199,7 @@ export function resumirTelhasAProduzir({ pedidos = [], pedidosOdoo = [], bobinas
           status: p.status_pcp || "",
           unidade: p.unidade || "",
           data_prevista: p.data_entrega || "",
+          pdf_url: p.pdf_pedido_url || p.pdf_url || "",
         }
       );
     });
