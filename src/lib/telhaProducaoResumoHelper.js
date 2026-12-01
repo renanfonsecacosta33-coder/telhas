@@ -14,7 +14,7 @@ const CORES_CONHECIDAS = [
   "CERAMICA", "MARROM", "BEGE", "PALHA", "TERRACOTA", "OFF WHITE",
 ];
 
-const ORIGEM_ORDEM = ["Nacional", "Importada", "Sem exigência", "A definir"];
+const ORIGEM_ORDEM = ["Nacional", "Importada", "Qualquer origem", "A definir"];
 const MODELO_ORDEM = ["TP-40", "TP-25", "Ondulada", "Colonial", "Bandeja", "Bobininha", "Cumeeira", "Painel", "Outros"];
 const NAO_E_TELHA = /(PERFIL|CHAPA|BLANK|DOBRA|TIRA|RETALHO|CANTONEIRA|TUBO|BARRA)/;
 
@@ -30,7 +30,7 @@ export function normalizarCor(valor) {
 
 export function normalizarOrigem(valor) {
   const o = norm(valor);
-  if (o === "AMBAS") return "Sem exigência";
+  if (o === "AMBAS") return "Qualquer origem";
   if (!o) return "A definir";
   if (o.includes("IMPORT")) return "Importada";
   if (o.includes("NACIONAL")) return "Nacional";
@@ -81,15 +81,22 @@ export function resumirTelhasAProduzir({ pedidos = [], pedidosOdoo = [], bobinas
   let total = 0;
   let qtd = 0;
 
-  const bucket = (mapa, chave) => mapa[chave] || (mapa[chave] = { metros: 0, estoque: 0, bobinas: 0 });
+  const bucket = (mapa, chave) =>
+    mapa[chave] || (mapa[chave] = { metros: 0, estoque: 0, bobinas: 0, itens: [] });
 
-  const somar = (modelo, origem, cor, metros) => {
+  const somar = (modelo, origem, cor, metros, item) => {
     if (!(metros > 0)) return;
     total += metros;
     qtd += 1;
     modelos[modelo] = (modelos[modelo] || 0) + metros;
-    bucket(origens, origem).metros += metros;
-    bucket(cores, cor).metros += metros;
+    const bOrigem = bucket(origens, origem);
+    const bCor = bucket(cores, cor);
+    bOrigem.metros += metros;
+    bCor.metros += metros;
+    if (item) {
+      bOrigem.itens.push(item);
+      bCor.itens.push(item);
+    }
   };
 
   // 1. Chão de fábrica (verdade física da produção)
@@ -108,7 +115,17 @@ export function resumirTelhasAProduzir({ pedidos = [], pedidosOdoo = [], bobinas
       ? (corDeTexto(texto) || "A definir")
       : normalizarCor(p.cor_exigida || p.rvm_superior || p.rvm_inferior);
 
-    somar(modeloDeTelha(texto), normalizarOrigem(p.origem_exigida), cor, metros);
+    somar(modeloDeTelha(texto), normalizarOrigem(p.origem_exigida), cor, metros, {
+      id: p.id,
+      numero_pedido: p.numero_pedido || p.numero_oc || "",
+      cliente: p.cliente || "",
+      produto: p.produto || p.modelo || "",
+      modelo: modeloDeTelha(texto),
+      metros,
+      status: p.status || "",
+      unidade: p.unidade || "",
+      data_prevista: p.data_prevista || p.data || "",
+    });
   });
 
   // 2. Pedidos distribuídos que ainda não chegaram ao chão de fábrica
@@ -124,18 +141,30 @@ export function resumirTelhasAProduzir({ pedidos = [], pedidosOdoo = [], bobinas
       itens = [];
     }
 
-    (Array.isArray(itens) ? itens : []).forEach((it) => {
+    (Array.isArray(itens) ? itens : []).forEach((it, idx) => {
       if (!it || it.concluido || it.status === "cancelado") return;
       const produto = String(it.produto || "");
       if (NAO_E_TELHA.test(norm(`${produto} ${it.descricao || ""}`))) return;
       const metros = metrosDoItem(it);
       if (metros <= 0) return;
 
+      const modelo = modeloDeTelha(produto);
       somar(
-        modeloDeTelha(produto),
+        modelo,
         normalizarOrigem(produto),
         corDeTexto(produto) || "A definir",
-        metros
+        metros,
+        {
+          id: `${p.id}#${idx}`,
+          numero_pedido: p.numero_pedido || p.numero_oc || "",
+          cliente: p.cliente_nome || "",
+          produto,
+          modelo,
+          metros,
+          status: p.status_pcp || "",
+          unidade: p.unidade || "",
+          data_prevista: p.data_entrega || "",
+        }
       );
     });
   });
@@ -163,7 +192,7 @@ export function resumirTelhasAProduzir({ pedidos = [], pedidosOdoo = [], bobinas
     });
 
   const porOrigem = ORIGEM_ORDEM
-    .map((label) => ({ label, ...(origens[label] || { metros: 0, estoque: 0, bobinas: 0 }) }))
+    .map((label) => ({ label, ...(origens[label] || { metros: 0, estoque: 0, bobinas: 0, itens: [] }) }))
     .filter((o) => o.metros > 0 || o.estoque > 0);
 
   const porCor = Object.entries(cores)

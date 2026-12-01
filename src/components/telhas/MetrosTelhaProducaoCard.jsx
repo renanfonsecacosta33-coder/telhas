@@ -1,13 +1,14 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { Ruler, Boxes, AlertTriangle, CheckCircle2, Palette, Globe2 } from "lucide-react";
 import { resumirTelhasAProduzir } from "@/lib/telhaProducaoResumoHelper";
+import PedidosPorGrupoTelhaDialog from "@/components/telhas/PedidosPorGrupoTelhaDialog";
 
 const fmt = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
 
 const ORIGEM_COR = {
   Nacional: "bg-emerald-50 text-emerald-800 border-emerald-200",
   Importada: "bg-violet-50 text-violet-800 border-violet-200",
-  "Sem exigência": "bg-slate-50 text-slate-700 border-slate-200",
+  "Qualquer origem": "bg-slate-50 text-slate-700 border-slate-200",
   "A definir": "bg-amber-50 text-amber-900 border-amber-200",
 };
 
@@ -35,6 +36,7 @@ export default function MetrosTelhaProducaoCard({ pedidos = [], pedidosOdoo = []
     () => resumirTelhasAProduzir({ pedidos, pedidosOdoo, bobinas }),
     [pedidos, pedidosOdoo, bobinas]
   );
+  const [grupo, setGrupo] = useState(null);
 
   return (
     <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
@@ -92,16 +94,19 @@ export default function MetrosTelhaProducaoCard({ pedidos = [], pedidosOdoo = []
               <Globe2 className="w-3.5 h-3.5 text-slate-400" /> Por origem
             </span>
             {resumo.porOrigem.map((o) => (
-              <div
+              <button
+                type="button"
                 key={o.label}
-                className={`px-3 py-1.5 rounded-xl border flex items-center gap-2 ${ORIGEM_COR[o.label] || "bg-slate-50 text-slate-700 border-slate-200"}`}
+                onClick={() => setGrupo({ tipo: "Origem", ...o })}
+                title="Ver os pedidos desta origem"
+                className={`px-3 py-1.5 rounded-xl border flex items-center gap-2 text-left transition-shadow hover:shadow-sm cursor-pointer ${ORIGEM_COR[o.label] || "bg-slate-50 text-slate-700 border-slate-200"}`}
               >
                 <span className="text-[11px] font-bold uppercase tracking-wide">{o.label}</span>
                 <span className="text-sm font-black leading-none">{fmt(o.metros)} m</span>
                 <span className={`text-[11px] font-semibold ${o.estoque >= o.metros ? "opacity-80" : "text-rose-600"}`}>
                   estoque {fmt(o.estoque)} m / {o.bobinas} bob.
                 </span>
-              </div>
+              </button>
             ))}
           </div>
         )}
@@ -112,7 +117,13 @@ export default function MetrosTelhaProducaoCard({ pedidos = [], pedidosOdoo = []
               <Palette className="w-3.5 h-3.5 text-slate-400" /> Por cor
             </span>
             {resumo.porCor.map((c) => (
-              <div key={c.label} className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white flex items-center gap-2">
+              <button
+                type="button"
+                key={c.label}
+                onClick={() => setGrupo({ tipo: "Cor", ...c })}
+                title="Ver os pedidos desta cor"
+                className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white flex items-center gap-2 text-left transition-shadow hover:shadow-sm cursor-pointer"
+              >
                 <span
                   className="w-2.5 h-2.5 rounded-full border border-slate-300 shrink-0"
                   style={{ backgroundColor: dotDe(c.label) }}
@@ -122,11 +133,13 @@ export default function MetrosTelhaProducaoCard({ pedidos = [], pedidosOdoo = []
                 <span className={`text-[11px] font-semibold ${c.estoque >= c.metros ? "text-emerald-700" : "text-rose-600"}`}>
                   estoque {fmt(c.estoque)} m / {c.bobinas} bob.
                 </span>
-              </div>
+              </button>
             ))}
           </div>
         )}
       </div>
+
+      <PedidosPorGrupoTelhaDialog grupo={grupo} onClose={() => setGrupo(null)} />
     </div>
   );
 }
