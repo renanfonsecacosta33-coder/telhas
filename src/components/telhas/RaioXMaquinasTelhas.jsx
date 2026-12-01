@@ -7,12 +7,11 @@ const fmtDec = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFraction
 
 const MEDALHA = ["bg-amber-100 text-amber-800 border-amber-300", "bg-slate-100 text-slate-700 border-slate-300", "bg-orange-100 text-orange-800 border-orange-300"];
 
-function tempoProducaoSeg(o) {
-  const colagem = String(o?.maquina || "").toUpperCase() === "COLAGEM";
-  const seg = colagem
-    ? Number(o?.tempo_colagem_seg) || Number(o?.tempo_producao_seg) || 0
-    : Number(o?.tempo_producao_seg) || Number(o?.tempo_colagem_seg) || 0;
-  return seg;
+const norm = (v) => String(v || "").trim().toUpperCase();
+
+/** Tempo em que a perfiladeira rodou naquele pedido. */
+function tempoPerfilacaoSeg(o) {
+  return Number(o?.tempo_producao_seg) || Number(o?.tempo_colagem_seg) || 0;
 }
 
 /**
@@ -21,22 +20,41 @@ function tempoProducaoSeg(o) {
 export default function RaioXMaquinasTelhas({ ordens = [], maquinas = [] }) {
   const ranking = useMemo(() => {
     const finalizados = (ordens || []).filter((o) => o?.status === "finalizado");
-    const linhas = maquinas
-      .filter((m) => m.id !== "COLAGEM")
-      .map((m) => {
-        const doMaquina = finalizados.filter((o) => String(o.maquina || "") === m.id);
-        const metros = doMaquina.reduce((soma, o) => soma + calcularMetrosPedido(o), 0);
-        const seg = doMaquina.reduce((soma, o) => soma + tempoProducaoSeg(o), 0);
-        const horas = seg / 3600;
-        return {
-          ...m,
-          metros,
-          pedidos: doMaquina.length,
-          horas,
-          metrosPorHora: horas > 0 ? metros / horas : 0,
-        };
-      })
-      .sort((a, b) => b.metros - a.metros);
+    const perfiladeiras = maquinas.filter((m) => m.id !== "COLAGEM");
+    const ids = new Set(perfiladeiras.map((m) => norm(m.id)));
+
+    // Os metros tirados contam sempre na perfiladeira que puxou a chapa:
+    // as telhas coladas vêm com máquina COLAGEM, mas foram tiradas na máquina de origem.
+    const perfiladeiraDoPedido = (o) => {
+      const direta = norm(o?.maquina);
+      if (ids.has(direta)) return direta;
+      const origem = norm(o?.maquina_origem);
+      return ids.has(origem) ? origem : null;
+    };
+
+    const acumulado = {};
+    finalizados.forEach((o) => {
+      const chave = perfiladeiraDoPedido(o) || "SEM_MAQUINA";
+      const b = acumulado[chave] || (acumulado[chave] = { metros: 0, pedidos: 0, seg: 0 });
+      b.metros += calcularMetrosPedido(o);
+      b.pedidos += 1;
+      b.seg += tempoPerfilacaoSeg(o);
+    });
+
+    const montar = (m, b) => {
+      const horas = b.seg / 3600;
+      return { ...m, metros: b.metros, pedidos: b.pedidos, horas, metrosPorHora: horas > 0 ? b.metros / horas : 0 };
+    };
+    const vazio = { metros: 0, pedidos: 0, seg: 0 };
+    const linhas = perfiladeiras
+      .map((m) => montar(m, acumulado[norm(m.id)] || vazio))
+      .filter((m) => m.metros > 0 || m.pedidos > 0);
+    if (acumulado.SEM_MAQUINA && acumulado.SEM_MAQUINA.metros > 0) {
+      linhas.push(
+        montar({ id: "SEM_MAQUINA", label: "Sem perfiladeira definida", short: "—", hex: "#94a3b8" }, acumulado.SEM_MAQUINA)
+      );
+    }
+    linhas.sort((a, b) => b.metros - a.metros);
     const total = linhas.reduce((soma, l) => soma + l.metros, 0);
     return { linhas, total, maior: linhas[0]?.metros || 0 };
   }, [ordens, maquinas]);
