@@ -45,7 +45,7 @@ import {
 import useDistribuicaoPcp from "@/hooks/useDistribuicaoPcp"; import useProgramacaoPcp from "@/hooks/useProgramacaoPcp";
 import useFilaPaginada from "@/hooks/useFilaPaginada";
 import FilaPagination from "@/components/pcp/FilaPagination";
-import { montarConsultaPcp, buscarOpsDasOfs } from "@/lib/consultaFilaPcp"; import useFecharProduzidosPcp from "@/hooks/useFecharProduzidosPcp"; import useReconciliarDistribuicaoPcp from "@/hooks/useReconciliarDistribuicaoPcp";
+import { montarConsultaPcp, buscarOpsDasOfs } from "@/lib/consultaFilaPcp"; import useFecharProduzidosPcp from "@/hooks/useFecharProduzidosPcp"; import useReconciliarDistribuicaoPcp from "@/hooks/useReconciliarDistribuicaoPcp"; import { pedidoComProducaoIniciada, pedidoNaoDistribuido, pedidoDistribuidoNaMaquina, OPCOES_MES } from "@/lib/filtroStatusPcp";
 import { getPesoOrdenacaoPrioridade, formatarDataProgramadaAmigavel, hasPrioridadeDefinida, montarUpdatesPrioridade, normalizarPrioridadeNivelNumerico } from "@/lib/prioridadeHelper";
 import ModalPrioridadeObrigatoria from "@/components/pcp/ModalPrioridadeObrigatoria";
 import { verificarEstoquePedido } from "@/lib/estoqueMaterialHelper";
@@ -263,10 +263,7 @@ export default function CentralPCP() {
   };
 
   // Filtros de Data
-  const [filtroDataPreset, setFiltroDataPreset] = useState("todas"); // "todas" | "hoje" | "amanha" | "semana" | "atrasados" | "personalizada"
-  const [filtroDataCampo, setFiltroDataCampo] = useState("data_entrega"); // "data_entrega" | "data_recebimento"
-  const [filtroDataInicio, setFiltroDataInicio] = useState("");
-  const [filtroDataFim, setFiltroDataFim] = useState("");
+  const [filtroMes, setFiltroMes] = useState("todos"); // "todos" | "YYYY-MM" (mês de entrega)
 
   // Modal de Exclusão Segura com Motivo Obrigatório e Histórico
   const [modalExclusao, setModalExclusao] = useState({
@@ -308,44 +305,8 @@ export default function CentralPCP() {
     return "";
   };
 
-  const filtroDataAtivo = filtroDataPreset !== "todas" || Boolean(filtroDataInicio) || Boolean(filtroDataFim);
-
-  const limparFiltroData = () => {
-    setFiltroDataPreset("todas");
-    setFiltroDataInicio("");
-    setFiltroDataFim("");
-  };
-
-  const handleSelectPreset = (presetId) => {
-    setFiltroDataPreset(presetId);
-    const hojeStr = formatToLocalDateInput(new Date());
-
-    if (presetId === "todas") {
-      setFiltroDataInicio("");
-      setFiltroDataFim("");
-    } else if (presetId === "hoje") {
-      setFiltroDataInicio(hojeStr);
-      setFiltroDataFim(hojeStr);
-    } else if (presetId === "amanha") {
-      const am = new Date();
-      am.setDate(am.getDate() + 1);
-      const amStr = formatToLocalDateInput(am);
-      setFiltroDataInicio(amStr);
-      setFiltroDataFim(amStr);
-    } else if (presetId === "semana") {
-      const em7 = new Date();
-      em7.setDate(em7.getDate() + 7);
-      setFiltroDataInicio(hojeStr);
-      setFiltroDataFim(formatToLocalDateInput(em7));
-    } else if (presetId === "atrasados") {
-      setFiltroDataInicio("");
-      setFiltroDataFim(hojeStr);
-    }
-  };
-
   const [modalRelatorioAuditoriaOpen, setModalRelatorioAuditoriaOpen] = useState(false);
-  const consultaPcp = montarConsultaPcp({ filtro, lojaSelecionada, busca: buscaDebounced, tipoBusca, filtroSetor,
-    filtroDataCampo, filtroDataInicio, filtroDataFim, filtroDataPreset });
+  const consultaPcp = montarConsultaPcp({ filtro, lojaSelecionada, busca: buscaDebounced, tipoBusca, filtroSetor });
   const filaPcp = useFilaPaginada({ entidade: "PedidoOdoo", query: consultaPcp, prefixo: "pedidos-odoo-pcp" });
   const { data: pedidosRaw = EMPTY_LIST, isLoading: carregando, isFetching: atualizandoFila, refetch, dataUpdatedAt } = filaPcp;
   const { data: resumoServidor = { rows: [] } } = useQuery({
@@ -1732,35 +1693,11 @@ export default function CentralPCP() {
     return pedidos.filter(p => (p.unidade || "Matriz AJL") === lojaSelecionada);
   }, [pedidos, lojaSelecionada]);
 
-  // Avalia se um pedido atende ao filtro de período/data configurado
-  const verificarPedidoNoPeriodoData = (p) => {
-    if (!filtroDataAtivo) return true;
-    const dataAlvoStr = filtroDataCampo === "data_recebimento" ? p.data_recebimento : p.data_entrega;
-    const dataAlvoISO = extrairDataISO(dataAlvoStr);
-    if (!dataAlvoISO) return false;
-
-    const hojeStr = formatToLocalDateInput(new Date());
-    const concluido = isPedidoConcluido(p);
-
-    if (filtroDataPreset === "atrasados") {
-      if (dataAlvoISO >= hojeStr || concluido) return false;
-    } else if (filtroDataInicio && filtroDataFim) {
-      const dMin = filtroDataInicio <= filtroDataFim ? filtroDataInicio : filtroDataFim;
-      const dMax = filtroDataInicio <= filtroDataFim ? filtroDataFim : filtroDataInicio;
-      if (dataAlvoISO < dMin || dataAlvoISO > dMax) return false;
-    } else if (filtroDataInicio) {
-      if (dataAlvoISO !== filtroDataInicio) return false;
-    } else if (filtroDataFim) {
-      if (dataAlvoISO > filtroDataFim) return false;
-    }
-    return true;
-  };
-
-  // Base comum e unificada para contadores da sidebar e listagem (respeita data e filial ativas)
+  // Base comum e unificada para contadores da sidebar e listagem (respeita filial e mês de entrega)
   const pedidosBaseFiltros = useMemo(() => {
-    if (!filtroDataAtivo) return pedidosDaLoja;
-    return pedidosDaLoja.filter(verificarPedidoNoPeriodoData);
-  }, [pedidosDaLoja, filtroDataAtivo, filtroDataCampo, filtroDataPreset, filtroDataInicio, filtroDataFim]);
+    if (filtroMes === "todos") return pedidosDaLoja;
+    return pedidosDaLoja.filter((p) => extrairDataISO(p.data_entrega).slice(0, 7) === filtroMes);
+  }, [pedidosDaLoja, filtroMes]);
 
   // Diagnóstico em tempo real do chão de fábrica para cada pedido
   const mapaExecucaoPorId = useMemo(() => {
@@ -1774,7 +1711,7 @@ export default function CentralPCP() {
   // 🎯 Contadores de Status da Fila do PCP calculados sobre a base real unificada (nunca zeram falsamente)
   const stats = useMemo(() => {
     let ativos = 0;
-    let pendentes = 0;
+    let pendentes = 0; let iniciadas = 0;
     let distribuidos = 0;
     let produzindoAgora = 0;
     let aguardandoMaquina = 0;
@@ -1793,13 +1730,9 @@ export default function CentralPCP() {
         concluidos++;
       } else {
         ativos++;
-        if (p.status_pcp === "pendente_distribuicao") {
-          pendentes++;
-        } else if (p.status_pcp === "distribuido") {
-          distribuidos++;
-        } else {
-          pendentes++;
-        }
+        if (pedidoComProducaoIniciada(p, diag)) iniciadas++;
+        else if (pedidoNaoDistribuido(p, diag)) pendentes++;
+        else distribuidos++;
         if (diag?.produzindoAgora) produzindoAgora++;
         if (diag?.aguardandoInicio) aguardandoMaquina++;
         if (diasUteisRestantes(p.data_entrega) < 0) atrasados++;
@@ -1810,8 +1743,7 @@ export default function CentralPCP() {
     return {
       total,
       ativos,
-      pendentes,
-      distribuidos,
+      pendentes, distribuidos, iniciadas,
       produzindo_agora: produzindoAgora,
       aguardando_maquina: aguardandoMaquina,
       concluidos,
@@ -1821,13 +1753,10 @@ export default function CentralPCP() {
   }, [pedidosBaseFiltros, mapaExecucaoPorId]);
 
   const FILTROS = [
-    { id: "ativos", label: "Fila Ativa", count: stats.ativos, icon: Zap, color: "text-orange-500" },
-    { id: "produzindo_agora", label: "⚡ Produzindo Agora", count: stats.produzindo_agora, icon: Zap, color: "text-blue-500" },
-    { id: "aguardando_maquina", label: "⏳ Na Máquina", count: stats.aguardando_maquina, icon: Clock, color: "text-amber-500" },
-    { id: "pendente_distribuicao", label: "Pendentes PCP", count: stats.pendentes, icon: AlertTriangle, color: "text-amber-500" },
+    { id: "pendente_distribuicao", label: "Não Distribuído", count: stats.pendentes, icon: AlertTriangle, color: "text-amber-500" },
     { id: "distribuido", label: "Distribuídos", count: stats.distribuidos, icon: Factory, color: "text-indigo-500" },
+    { id: "producao_iniciada", label: "Produção Iniciada", count: stats.iniciadas, icon: Zap, color: "text-blue-500" },
     { id: "concluido", label: "Concluídos", count: stats.concluidos, icon: CheckCircle2, color: "text-emerald-500" },
-    { id: "entregue", label: "Entregues", count: stats.entregues, icon: Truck, color: "text-sky-500" },
     { id: "todos", label: "Todos", count: stats.total, icon: Layers, color: "text-slate-500" }
   ];
 
@@ -1964,9 +1893,9 @@ export default function CentralPCP() {
     } else if (filtro === "aguardando_maquina") {
       if (concluido || entregue || !diag?.aguardandoInicio) return false;
     } else if (filtro === "pendente_distribuicao") {
-      if (concluido || entregue || p.status_pcp !== "pendente_distribuicao" || (diag && diag.statusChave !== "pendente_distribuicao")) return false;
-    } else if (filtro === "distribuido") {
-      if (concluido || entregue || p.status_pcp !== "distribuido") return false;
+      if (concluido || entregue || !pedidoNaoDistribuido(p, diag)) return false;
+    } else if (filtro === "distribuido") { if (concluido || entregue || !pedidoDistribuidoNaMaquina(p, diag)) return false;
+    } else if (filtro === "producao_iniciada") { if (concluido || entregue || !pedidoComProducaoIniciada(p, diag)) return false;
     } else if (filtro === "em_producao") {
       if (concluido || entregue || p.status_pcp !== "em_producao") return false;
     } else if (filtro !== "todos") {
@@ -2014,30 +1943,6 @@ export default function CentralPCP() {
       const temMaterial = diag.statusGeral === "ok" || diag.statusGeral === "desbobinar";
       if (filtroMaterial === "com_material" && !temMaterial) return false;
       if (filtroMaterial === "sem_material" && temMaterial) return false;
-    }
-
-    // Filtro por Data
-    if (filtroDataAtivo) {
-      const dataAlvoStr = filtroDataCampo === "data_recebimento" ? p.data_recebimento : p.data_entrega;
-      const dataAlvoISO = extrairDataISO(dataAlvoStr);
-
-      if (!dataAlvoISO) {
-        return false;
-      }
-
-      const hojeStr = formatToLocalDateInput(new Date());
-
-      if (filtroDataPreset === "atrasados") {
-        if (dataAlvoISO >= hojeStr || concluido) return false;
-      } else if (filtroDataInicio && filtroDataFim) {
-        const dMin = filtroDataInicio <= filtroDataFim ? filtroDataInicio : filtroDataFim;
-        const dMax = filtroDataInicio <= filtroDataFim ? filtroDataFim : filtroDataInicio;
-        if (dataAlvoISO < dMin || dataAlvoISO > dMax) return false;
-      } else if (filtroDataInicio) {
-        if (dataAlvoISO !== filtroDataInicio) return false;
-      } else if (filtroDataFim) {
-        if (dataAlvoISO > filtroDataFim) return false;
-      }
     }
 
     if (!buscaDebounced || !buscaDebounced.trim()) return true;
@@ -2608,6 +2513,9 @@ export default function CentralPCP() {
         filtros={FILTROS}
         filtro={filtro}
         setFiltro={setFiltro}
+        filtroMes={filtroMes}
+        setFiltroMes={setFiltroMes}
+        opcoesMes={OPCOES_MES}
         filtroSetor={filtroSetor}
         setFiltroSetor={setFiltroSetor}
         countsSetor={modoVisao === "agrupado" ? statsSetoresAgrupados : statsSetores}
@@ -2620,17 +2528,6 @@ export default function CentralPCP() {
         filtroMaterial={filtroMaterial}
         setFiltroMaterial={setFiltroMaterial}
         statsMaterial={statsMaterial}
-        filtroDataCampo={filtroDataCampo}
-        setFiltroDataCampo={setFiltroDataCampo}
-        filtroDataPreset={filtroDataPreset}
-        setFiltroDataPreset={setFiltroDataPreset}
-        onSelectPreset={handleSelectPreset}
-        filtroDataInicio={filtroDataInicio}
-        setFiltroDataInicio={setFiltroDataInicio}
-        filtroDataFim={filtroDataFim}
-        setFiltroDataFim={setFiltroDataFim}
-        filtroDataAtivo={filtroDataAtivo}
-        onLimparFiltroData={limparFiltroData}
         totalFiltrados={pedidosFiltrados.length}
       />
 
@@ -2704,13 +2601,13 @@ export default function CentralPCP() {
               <Inbox className="w-8 h-8 text-orange-500" />
             </div>
             <h3 className="text-sm font-bold text-slate-700 dark:text-slate-200">
-              {busca || filtroDataAtivo || filtro !== "ativos"
+              {busca || filtroMes !== "todos" || filtro !== "pendente_distribuicao"
                 ? "Nenhum pedido encontrado para os filtros selecionados"
                 : "Nenhum pedido na fila"}
             </h3>
             <p className="text-xs text-slate-400 mt-1 max-w-xs">
-              {busca || filtroDataAtivo || filtro !== "ativos"
-                ? "Tente ajustar o termo de busca, trocar a data ou limpar os filtros para visualizar outros pedidos."
+              {busca || filtroMes !== "todos" || filtro !== "pendente_distribuicao"
+                ? "Tente ajustar o termo de busca, trocar o mês ou limpar os filtros para visualizar outros pedidos."
                 : "Clique em \"Receber / Simular Webhook Odoo\" para importar pedidos do ERP."}
             </p>
             <div className="flex items-center gap-2 mt-3 flex-wrap justify-center">
@@ -2727,14 +2624,14 @@ export default function CentralPCP() {
                   {buscandoNoBanco ? "Consultando banco..." : `Buscar "${busca.trim()}" no Histórico Completo`}
                 </Button>
               )}
-              {(busca || filtroDataAtivo || filtro !== "ativos") && (
+              {(busca || filtroMes !== "todos" || filtro !== "pendente_distribuicao") && (
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => {
                     handleLimparBusca();
-                    limparFiltroData();
-                    setFiltro("ativos");
+                    setFiltroMes("todos");
+                    setFiltro("pendente_distribuicao");
                   }}
                   className="text-xs"
                 >

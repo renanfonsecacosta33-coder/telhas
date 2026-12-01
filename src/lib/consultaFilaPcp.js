@@ -1,7 +1,7 @@
 export function montarConsultaPcp({ filtro, lojaSelecionada, busca, tipoBusca, filtroSetor, filtroDataCampo, filtroDataInicio, filtroDataFim, filtroDataPreset }) {
   const query = {};
   if (lojaSelecionada !== "todas") query.unidade = lojaSelecionada;
-  if (["ativos", "produzindo_agora", "aguardando_maquina"].includes(filtro)) query.status_pcp = { $nin: ["concluido", "cancelado"] };
+  if (["ativos", "produzindo_agora", "aguardando_maquina", "producao_iniciada"].includes(filtro)) query.status_pcp = { $nin: ["concluido", "cancelado"] };
   else if (filtro !== "todos") query.status_pcp = filtro;
   if (filtroSetor === "telhas") query.itens_telha_count = { $gt: 0 };
   if (filtroSetor === "corte_dobra") query.itens_cd_count = { $gt: 0 };

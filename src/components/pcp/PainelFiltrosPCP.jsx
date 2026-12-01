@@ -11,7 +11,8 @@ import {
   CheckCircle2,
   Layers,
   Truck,
-  Flame
+  Flame,
+  Calendar
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -95,6 +96,10 @@ export default function PainelFiltrosPCP({
   filiaisPcpExibidas,
   lojaSelecionada,
   onMudarLoja,
+  // Mês de entrega
+  filtroMes,
+  setFiltroMes,
+  opcoesMes,
   // Indicadores
   stats,
   // Busca
@@ -181,6 +186,39 @@ export default function PainelFiltrosPCP({
         </DropdownMenu>
       </Sec>
 
+      {/* 1.1 MÊS DE ENTREGA */}
+      <Sec label="Mês de Entrega" icon={Calendar}>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className="flex items-center justify-between gap-2 w-full px-2.5 py-2 rounded-lg bg-slate-800 border border-slate-700 text-white text-[12.5px] font-bold hover:bg-slate-700 hover:border-slate-600 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-400"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <Calendar className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                <span className="truncate">
+                  {(opcoesMes || []).find((m) => m.id === filtroMes)?.label || "Todos os meses"}
+                </span>
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-56 p-1 max-h-72 overflow-y-auto bg-slate-900 border-slate-800 text-white">
+            {(opcoesMes || []).map((m) => (
+              <DropdownMenuItem
+                key={m.id}
+                onClick={() => setFiltroMes(m.id)}
+                className={`flex items-center justify-between cursor-pointer text-xs rounded-md py-1.5 px-2 font-medium ${
+                  filtroMes === m.id ? "bg-blue-600 text-white font-bold" : "text-slate-200 hover:bg-slate-800"
+                }`}
+              >
+                <span className="truncate">{m.label}</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </Sec>
+
       {/* 2. BUSCA */}
       <Sec label="Busca de Pedidos" icon={Search}>
         <div className="flex items-center gap-2 bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500 transition-colors">
@@ -256,24 +294,14 @@ export default function PainelFiltrosPCP({
       {/* 3. STATUS & INDICADORES DA FILA (FUSÃO INTERATIVA SEM REPETIÇÃO) */}
       <Sec label="Status & Fila PCP" icon={Layers}>
         <Opt
-          on={filtro === "ativos"}
-          onClick={() => setFiltro("ativos")}
-          icon={Zap}
-          badge={stats.ativos}
-          title="Todas as ordens ativas na fábrica (não finalizadas)"
-        >
-          Fila Ativa
-        </Opt>
-
-        <Opt
           on={filtro === "pendente_distribuicao"}
           onClick={() => setFiltro("pendente_distribuicao")}
           icon={AlertTriangle}
           badge={stats.pendentes}
           badgeColor={stats.pendentes > 0 ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : undefined}
-          title="Ordens na mesa do PCP aguardando roteamento e envio às máquinas"
+          title="Pedidos ainda não distribuídos — aguardando roteamento do PCP"
         >
-          Pendentes PCP
+          Não Distribuído
         </Opt>
 
         <Opt
@@ -282,30 +310,20 @@ export default function PainelFiltrosPCP({
           icon={Factory}
           badge={stats.distribuidos}
           badgeColor="bg-indigo-500/20 text-indigo-300 border border-indigo-500/40"
-          title="Ordens já distribuídas pelo PCP aguardando execução nas máquinas"
+          title="Já distribuídos e na máquina, aguardando o início da produção"
         >
-          Distribuídos
+          Distribuídos (na máquina)
         </Opt>
 
         <Opt
-          on={filtro === "produzindo_agora"}
-          onClick={() => setFiltro("produzindo_agora")}
+          on={filtro === "producao_iniciada"}
+          onClick={() => setFiltro("producao_iniciada")}
           icon={Zap}
-          badge={stats.produzindo_agora}
-          badgeColor={stats.produzindo_agora > 0 ? "bg-blue-500 text-white font-black animate-pulse" : undefined}
-          title="Ordens sendo produzidas neste exato momento pelos operadores"
+          badge={stats.iniciadas}
+          badgeColor={stats.iniciadas > 0 ? "bg-blue-500 text-white font-black" : undefined}
+          title="Produção já iniciada — inclui pedidos que avançaram para outras etapas"
         >
-          ⚡ Em Produção
-        </Opt>
-
-        <Opt
-          on={filtro === "aguardando_maquina"}
-          onClick={() => setFiltro("aguardando_maquina")}
-          icon={Clock}
-          badge={stats.aguardando_maquina}
-          title="Na fila de espera das máquinas"
-        >
-          ⏳ Na Máquina
+          Produção Iniciada
         </Opt>
 
         <Opt
@@ -314,20 +332,9 @@ export default function PainelFiltrosPCP({
           icon={CheckCircle2}
           badge={stats.concluidos}
           badgeColor="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-          title="Ordens já 100% fabricadas e finalizadas"
+          title="Pedidos já 100% fabricados e finalizados"
         >
           Concluídos
-        </Opt>
-
-        <Opt
-          on={filtro === "entregue"}
-          onClick={() => setFiltro("entregue")}
-          icon={Truck}
-          badge={stats.entregues || 0}
-          badgeColor="bg-sky-500/20 text-sky-300 border border-sky-500/40"
-          title="Pedidos entregues ao cliente/transportadora e travados na fila de entregues"
-        >
-          📦 Entregues
         </Opt>
 
         <Opt
@@ -335,9 +342,9 @@ export default function PainelFiltrosPCP({
           onClick={() => setFiltro("todos")}
           icon={Layers}
           badge={stats.total}
-          title="Histórico geral completo de todas as OPs"
+          title="Histórico geral completo de todos os pedidos"
         >
-          Todos os Registros
+          Todos
         </Opt>
       </Sec>
 
