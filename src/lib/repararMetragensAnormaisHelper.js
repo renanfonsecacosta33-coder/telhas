@@ -9,6 +9,13 @@ import { extrairEspecificacao } from "@/lib/descricaoExtractor";
  * (metros ao quadrado, cumeeiras com 60m, telhas com 69m por erro de escala de float)
  * e persiste a retificação definitiva no banco de dados.
  */
+// OPs já retificadas nesta sessão do navegador. A marca de retificação não é um campo
+// persistido no banco, então sem esta trava a mesma ordem era regravada a cada varredura
+// do painel (centenas de gravações por minuto), saturando a API e derrubando as
+// finalizações feitas nos tablets.
+const jaReparadas = new Set();
+const LIMITE_POR_PASSADA = 40;
+
 export async function executarAutoReparoMetragens(ordens = []) {
   if (!Array.isArray(ordens) || ordens.length === 0) return 0;
 
@@ -16,6 +23,9 @@ export async function executarAutoReparoMetragens(ordens = []) {
 
   for (const o of ordens) {
     if (!o || !o.id) continue;
+    if (jaReparadas.has(o.id)) continue;
+    if (corrigidas >= LIMITE_POR_PASSADA) break;
+    jaReparadas.add(o.id);
 
     const pesoAtual = Number(o.peso_kg || o.kg_total || o.peso_real || 0);
     const espessura = parseFloat(o.espessura || o.chapa) || 0.43;

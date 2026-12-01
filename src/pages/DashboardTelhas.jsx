@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from "react";
+import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { base44 } from "@/api/base44Client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
@@ -187,17 +187,22 @@ export default function DashboardTelhas() {
     return pedidosProducao.filter(p => matchFilial(p.unidade));
   }, [pedidosProducao, matchFilial]);
 
-  // 🛡️ Auto-correção silenciosa de metragens anormais (zeros extras, metros ao quadrado) em segundo plano
+  // 🛡️ Auto-correção silenciosa de metragens anormais (zeros extras, metros ao quadrado).
+  // Roda UMA única vez por abertura do painel: antes, cada recarga de dados disparava uma nova
+  // varredura e a tela regravava centenas de OPs sem parar, saturando a API — e as finalizações
+  // feitas nos tablets deixavam de ser gravadas, fazendo os pedidos voltarem ao atualizar.
+  const reparoMetragensFeito = useRef(false);
   useEffect(() => {
-    if (Array.isArray(pedidosFiltrados) && pedidosFiltrados.length > 0) {
-      executarAutoReparoMetragens(pedidosFiltrados).then(qtd => {
-        if (qtd > 0) {
-          queryClient.invalidateQueries({ queryKey: ["pedidos-dash-telhas"] });
-          queryClient.invalidateQueries({ queryKey: ["pedidos"] });
-        }
-      }).catch(() => {});
-    }
-  }, [pedidosFiltrados]);
+    if (reparoMetragensFeito.current) return;
+    if (!Array.isArray(pedidosFiltrados) || pedidosFiltrados.length === 0) return;
+    reparoMetragensFeito.current = true;
+    executarAutoReparoMetragens(pedidosFiltrados).then(qtd => {
+      if (qtd > 0) {
+        queryClient.invalidateQueries({ queryKey: ["pedidos-dash-telhas"] });
+        queryClient.invalidateQueries({ queryKey: ["pedidos"] });
+      }
+    }).catch(() => {});
+  }, [pedidosFiltrados, queryClient]);
 
   const odooFiltrados = useMemo(() => {
     return pedidosOdoo.filter(p => matchFilial(p.unidade));

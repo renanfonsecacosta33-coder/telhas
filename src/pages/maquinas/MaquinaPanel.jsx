@@ -526,7 +526,14 @@ export default function MaquinaPanel({ maquina }) {
         delete payloadLimpo.prioridade_nivel;
       }
 
-      return await base44.entities.Pedido.update(id, payloadLimpo);
+      // Segunda tentativa: quando a API está sob carga a primeira gravação pode ser
+      // recusada, e aí a OP continuava pendente no banco e voltava ao atualizar a tela.
+      try {
+        return await base44.entities.Pedido.update(id, payloadLimpo);
+      } catch (errPrimeira) {
+        await new Promise((r) => setTimeout(r, 900));
+        return await base44.entities.Pedido.update(id, payloadLimpo);
+      }
     },
     onMutate: async ({ id, data }) => {
       // Cancela refetchs concorrentes para evitar sobrescrever a UI
