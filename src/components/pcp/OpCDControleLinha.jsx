@@ -7,7 +7,6 @@ import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { Play, Pause, Camera, CheckCircle2, RotateCcw, Wrench } from "lucide-react";
 import { format } from "date-fns";
-import { enviarFotoProducao } from "@/lib/fotoUpload";
 
 const hhmmss = (s) => {
   const t = Math.max(0, Math.floor(s || 0));
@@ -16,7 +15,7 @@ const hhmmss = (s) => {
 
 /**
  * Controle de UMA OrdemMaquinaCD direto na Central PCP (Ivaiporã).
- * Inicia, pausa, retoma e finaliza com foto — independente das outras OPs,
+ * Inicia, pausa, retoma e finaliza sem foto, independente das outras OPs,
  * permitindo rodar vários itens ao mesmo tempo.
  */
 export default function OpCDControleLinha({ op, pedido, onSalvar }) {
@@ -27,7 +26,6 @@ export default function OpCDControleLinha({ op, pedido, onSalvar }) {
   const [fotoOpen, setFotoOpen] = useState(false);
   const [enviandoFoto, setEnviandoFoto] = useState(false);
   const [agora, setAgora] = useState(Date.now());
-  const fotoRef = useRef(null);
 
   const status = op.status || "pendente";
   const emProducao = status === "em_producao";
@@ -112,11 +110,10 @@ export default function OpCDControleLinha({ op, pedido, onSalvar }) {
     });
   };
 
-  const enviarFoto = async (file) => {
-    if (!file) return;
+  const finalizar = async () => {
+    if (enviandoFoto) return;
     setEnviandoFoto(true);
     try {
-      const file_url = await enviarFotoProducao(file);
       await onSalvar(op, {
         status: "finalizado",
         tempo_producao_seg: tempoProducaoSeg(),
@@ -124,9 +121,9 @@ export default function OpCDControleLinha({ op, pedido, onSalvar }) {
         inicio_pausa_ts: null,
         quantidade_produzida: Number(op.quantidade) || op.quantidade_produzida || null,
         data_finalizacao: format(new Date(), "yyyy-MM-dd"),
-        foto_finalizacao_url: file_url,
+        foto_finalizacao_url: op.foto_finalizacao_url || null,
       });
-      toast.success("Peça finalizada com foto registrada!");
+      toast.success("Peça finalizada!");
       setFotoOpen(false);
     } catch (e) {
       toast.error("Erro ao finalizar: " + (e?.message || ""));
@@ -201,27 +198,11 @@ export default function OpCDControleLinha({ op, pedido, onSalvar }) {
 
       <Dialog open={fotoOpen} onOpenChange={setFotoOpen}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>Finalizar — Foto Obrigatória</DialogTitle></DialogHeader>
-          <div className="space-y-3 py-2">
-            <div className="bg-slate-50 dark:bg-slate-900 border border-border rounded-xl p-4 text-center space-y-3">
-              <Camera className="w-10 h-10 mx-auto text-slate-500" />
-              <p className="font-semibold text-sm">Tire a foto da peça pronta</p>
-              <p className="text-xs text-muted-foreground">Obrigatória para registrar a conclusão em {op.maquina}</p>
-              <input
-                ref={fotoRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                className="hidden"
-                onChange={(e) => enviarFoto(e.target.files?.[0])}
-              />
-              <Button onClick={() => fotoRef.current?.click()} disabled={enviandoFoto} className="gap-2">
-                <Camera className="w-4 h-4" /> {enviandoFoto ? "Enviando..." : "Tirar / Enviar Foto"}
-              </Button>
-            </div>
-          </div>
+          <DialogHeader><DialogTitle>Finalizar Produção</DialogTitle></DialogHeader>
+          <p className="py-2 text-sm text-muted-foreground">Confirma a conclusão da peça em {op.maquina}?</p>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setFotoOpen(false)}>Cancelar</Button>
+            <Button variant="outline" disabled={enviandoFoto} onClick={() => setFotoOpen(false)}>Cancelar</Button>
+            <Button disabled={enviandoFoto} onClick={finalizar}>{enviandoFoto ? "Finalizando..." : "Confirmar e Finalizar"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

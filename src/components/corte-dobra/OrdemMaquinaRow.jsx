@@ -14,7 +14,6 @@ import {
 } from "lucide-react";
 import { registrarAuditoria } from "@/lib/auditHelper";
 import SenhaGestorDialog from "@/components/pcp/SenhaGestorDialog";
-import UploadButton from "@/components/ui/UploadButton";
 import { format } from "date-fns";
 import { formatarDataSegura } from "@/lib/formatData";
 import { base44 } from "@/api/base44Client";
@@ -31,7 +30,6 @@ import IniciarOpOperadoresDialog from "@/components/producao/IniciarOpOperadores
 import ChatPedidoButton from "@/components/chat/ChatPedidoButton";
 import ApontamentoOpButton from "@/components/producao/ApontamentoOpButton";
 import { comprimirImagemParaUpload } from "@/lib/compressImage";
-import { enviarFotoProducao } from "@/lib/fotoUpload";
 import { getItens, computePercentual, statusPcpPorPercentual, buildItensJson, classGrupo } from "@/lib/pedidoOdooHelper";
 import {
   PrioridadeBadge,
@@ -132,8 +130,6 @@ function OrdemMaquinaRow({ ordem: o, onUpdate, onDelete, isGestor, zoom = "norma
   const [pendingProdSeg, setPendingProdSeg] = useState(0);
   const [aproveitamentoDialog, setAproveitamentoDialog] = useState(false);
   const [modalDetalhesOpen, setModalDetalhesOpen] = useState(false);
-  const fotoInputRef = useRef();
-  const fotoScanRef = useRef();
 
   const isGuilhotina = o.maquina === "CORTE 3M" || o.maquina === "CORTE 6M";
   const isLaserIvaipora = o.maquina === "LASER";
@@ -435,17 +431,16 @@ function OrdemMaquinaRow({ ordem: o, onUpdate, onDelete, isGestor, zoom = "norma
     setModificacaoDialog(true);
   };
 
-  const handleUploadFoto = async (file) => {
-    if (!file) return;
+  const handleConfirmarFinalizacao = async () => {
+    if (uploadingFoto) return;
     setUploadingFoto(true);
     try {
-      const file_url = await enviarFotoProducao(file, { maxDim: 1280, qualidade: 0.72 });
       const prodSeg = calcularProdSeg();
-      await finalizarOrdem(file_url, prodSeg, false, "");
+      await finalizarOrdem(null, prodSeg, false, "");
     } catch (err) {
-      toast.error("Erro ao enviar foto: " + (err?.message || ""));
-    } finally {
+      toast.error("Erro ao finalizar ordem: " + (err?.message || ""));
       setUploadingFoto(false);
+      return;
     }
     // Ivaiporã: Laser → segue para a Dobradeira 4m como próxima etapa
     if (seguirDobra) {
@@ -1144,24 +1139,17 @@ function OrdemMaquinaRow({ ordem: o, onUpdate, onDelete, isGestor, zoom = "norma
         </DialogContent>
       </Dialog>
 
-      {/* Dialog Finalizar — foto obrigatória */}
+      {/* Finalização temporariamente sem foto. */}
       <Dialog open={fotoDialog} onOpenChange={setFotoDialog}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>Finalizar — Foto Obrigatória</DialogTitle></DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="bg-slate-50 border border-border rounded-xl p-4 text-center space-y-3">
-              <Camera className="w-10 h-10 mx-auto text-slate-500" />
-              <p className="font-semibold text-sm">Tire uma foto do material produzido</p>
-              <p className="text-xs text-muted-foreground">Obrigatória para registrar a conclusão da ordem</p>
-              <input ref={fotoInputRef} type="file" accept="image/*" capture="environment" className="hidden"
-                onChange={e => handleUploadFoto(e.target.files[0])} />
-              <input ref={fotoScanRef} type="file" accept="image/*" className="hidden"
-                onChange={e => handleUploadFoto(e.target.files[0])} />
-              <UploadButton label="Tirar / Selecionar Foto" icon={Camera} cameraRef={fotoInputRef} fileRef={fotoScanRef} uploading={uploadingFoto} size="default" variant="default" />
-            </div>
-          </div>
+          <DialogHeader><DialogTitle>Finalizar Ordem</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground py-2">Confirma a conclusão do material produzido?</p>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setFotoDialog(false)}>Cancelar</Button>
+            <Button variant="outline" disabled={uploadingFoto} onClick={() => setFotoDialog(false)}>Cancelar</Button>
+            <Button disabled={uploadingFoto} onClick={handleConfirmarFinalizacao}>
+              {uploadingFoto ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+              {uploadingFoto ? "Finalizando..." : "Confirmar e Finalizar"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

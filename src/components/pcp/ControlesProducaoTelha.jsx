@@ -13,7 +13,7 @@ import { enviarFotoProducao } from "@/lib/fotoUpload";
 /**
  * Controles de produção de TELHAS direto na Central PCP (exclusivo Ivaiporã).
  * O operador escolhe a bobina, inicia, pausa (setup/outro motivo) e finaliza
- * com foto obrigatória da telha pronta — sem precisar abrir o painel da máquina.
+ * sem precisar abrir o painel da máquina. Foto de finalização somente na colagem.
  */
 export default function ControlesProducaoTelha({ op }) {
   const queryClient = useQueryClient();
@@ -55,6 +55,7 @@ export default function ControlesProducaoTelha({ op }) {
   const status = op.status || "pendente";
   const emProducao = status === "em_producao";
   const pausado = status === "pausado";
+  const permiteFotoFinalizacao = String(op.maquina || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase() === "COLAGEM";
 
   const recarregar = () => {
     queryClient.invalidateQueries({ queryKey: ["pedidos-producao-todos"] });
@@ -156,7 +157,7 @@ export default function ControlesProducaoTelha({ op }) {
     let variacoes = [];
     try { variacoes = JSON.parse(op.variacoes_telhas || "[]"); } catch { variacoes = []; }
     if (variacoes.length > 0) {
-      return variacoes.reduce((s, v) => s + (Number(v.qty) || 0) * (Number(v.mm) || 0), 0) / 1000;
+      return variacoes.reduce((s, v) => s + (Number(v.qty) || 0)    * (Number(v.mm) || 0), 0) / 1000;
     }
     return (Number(op.metros) || 0) * ((Number(op.metragem_mm) || 0) / 1000);
   };
@@ -183,11 +184,11 @@ export default function ControlesProducaoTelha({ op }) {
     }
   };
 
-  const enviarFoto = async (file) => {
-    if (!file) return;
+  const finalizar = async (file) => {
+    if (enviandoFoto || (permiteFotoFinalizacao && !file)) return;
     setEnviandoFoto(true);
     try {
-      const file_url = await enviarFotoProducao(file);
+      const file_url = permiteFotoFinalizacao ? await enviarFotoProducao(file) : null;
       const metragemReal = metragemTotalPedido() || Number(op.metragem_planejada) || 0;
       await base44.entities.Pedido.update(op.id, {
         status: "finalizado",
@@ -195,11 +196,11 @@ export default function ControlesProducaoTelha({ op }) {
         inicio_producao_ts: null,
         metragem_utilizada: metragemReal,
         data_finalizacao: format(new Date(), "yyyy-MM-dd"),
-        foto_finalizacao_url: file_url,
+        foto_finalizacao_url: file_url || op.foto_finalizacao_url || null,
       });
       await baixarBobina(metragemReal);
       recarregar();
-      toast.success("Telha finalizada com foto registrada!");
+      toast.success("Telha finalizada!");
       setFotoOpen(false);
     } catch (e) {
       toast.error("Erro ao finalizar: " + (e?.message || ""));
@@ -304,24 +305,25 @@ export default function ControlesProducaoTelha({ op }) {
         </DialogContent>
       </Dialog>
 
-      {/* Finalizar com foto obrigatória */}
+      {/* Foto de finalização somente na colagem. */}
       <Dialog open={fotoOpen} onOpenChange={setFotoOpen}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>Finalizar — Foto Obrigatória</DialogTitle></DialogHeader>
-          <div className="space-y-3 py-2">
+          <DialogHeader><DialogTitle>Finalizar Produção</DialogTitle></DialogHeader>
+          {permiteFotoFinalizacao ? <div className="space-y-3 py-2">
             <div className="bg-slate-50 dark:bg-slate-900 border border-border rounded-xl p-4 text-center space-y-3">
               <Camera className="w-10 h-10 mx-auto text-slate-500" />
               <p className="font-semibold text-sm">Tire a foto da telha pronta</p>
               <p className="text-xs text-muted-foreground">Obrigatória para registrar a conclusão</p>
               <input ref={fotoRef} type="file" accept="image/*" capture="environment" className="hidden"
-                onChange={(e) => enviarFoto(e.target.files?.[0])} />
+                onChange={(e) => finalizar(e.target.files?.[0])} />
               <Button onClick={() => fotoRef.current?.click()} disabled={enviandoFoto} className="gap-2">
                 <Camera className="w-4 h-4" /> {enviandoFoto ? "Enviando..." : "Tirar / Enviar Foto"}
               </Button>
             </div>
-          </div>
+          </div> : <p className="py-2 text-sm text-muted-foreground">Confirma a conclusão da produção?</p>}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setFotoOpen(false)}>Cancelar</Button>
+            <Button variant="outline" disabled={enviandoFoto} onClick={() => setFotoOpen(false)}>Cancelar</Button>
+            {!permiteFotoFinalizacao && <Button disabled={enviandoFoto} onClick={() => finalizar()}>{enviandoFoto ? "Finalizando..." : "Confirmar e Finalizar"}</Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>

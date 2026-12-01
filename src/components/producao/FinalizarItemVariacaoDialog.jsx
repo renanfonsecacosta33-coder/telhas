@@ -23,11 +23,13 @@ export default function FinalizarItemVariacaoDialog({
   item,
   itemIndex = 0,
   pedido,
+  permitirFoto = false,
   onConfirmarFinalizacao
 }) {
   const [metragemReal, setMetragemReal] = useState("");
   const [fotoUrl, setFotoUrl] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [salvando, setSalvando] = useState(false);
   const [observacao, setObservacao] = useState("");
   const fileInputRef = useRef(null);
 
@@ -44,7 +46,7 @@ export default function FinalizarItemVariacaoDialog({
       setUploading(false);
 
       // Disparo direto da câmera no tablet se ainda não houver foto
-      if (!item.foto_item_url) {
+      if (permitirFoto && !item.foto_item_url) {
         const timer = setTimeout(() => {
           if (fileInputRef.current) {
             fileInputRef.current.click();
@@ -53,11 +55,12 @@ export default function FinalizarItemVariacaoDialog({
         return () => clearTimeout(timer);
       }
     }
-  }, [open, item, metrosPlanejados]);
+  }, [open, item, metrosPlanejados, permitirFoto]);
 
   const uploadPromiseRef = useRef(null);
 
   const handleUpload = async (e) => {
+    if (!permitirFoto) return;
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -88,38 +91,46 @@ export default function FinalizarItemVariacaoDialog({
 
   const mRealNum = Number(metragemReal) || 0;
   const diffMetros = mRealNum > 0 ? +(mRealNum - metrosPlanejados).toFixed(2) : 0;
-  const podeFinalizar = mRealNum > 0 && !!fotoUrl && !uploading && !fotoUrl.startsWith("blob:");
+  const podeFinalizar = mRealNum > 0 && !salvando && (!permitirFoto || (!!fotoUrl && !uploading && !fotoUrl.startsWith("blob:")));
 
   const handleConfirmar = async () => {
+    if (salvando) return;
     if (!mRealNum || mRealNum <= 0) {
       toast.error("Informe a metragem real produzida.");
       return;
     }
-    if (uploading) {
+    if (permitirFoto && uploading) {
       toast.info("Aguarde a foto terminar de salvar na nuvem...");
       return;
     }
 
-    let urlFinal = fotoUrl;
-    if (uploadPromiseRef.current) {
+    let urlFinal = permitirFoto ? fotoUrl : "";
+    if (permitirFoto && uploadPromiseRef.current) {
       try {
         const urlPromise = await uploadPromiseRef.current;
         if (urlPromise) urlFinal = urlPromise;
       } catch {}
     }
 
-    if (!urlFinal || urlFinal.startsWith("blob:")) {
+    if (permitirFoto && (!urlFinal || urlFinal.startsWith("blob:"))) {
       toast.error("A foto do item precisa ser enviada com sucesso para salvar. Tire a foto novamente.");
       return;
     }
 
-    onConfirmarFinalizacao({
-      itemIndex,
-      metragemReal: mRealNum,
-      fotoUrl: urlFinal,
-      observacao: observacao.trim()
-    });
-    onClose();
+    setSalvando(true);
+    try {
+      await onConfirmarFinalizacao({
+        itemIndex,
+        metragemReal: mRealNum,
+        fotoUrl: urlFinal,
+        observacao: observacao.trim()
+      });
+      onClose();
+    } catch (erro) {
+      toast.error("Não foi possível finalizar o item: " + (erro.message || "tente novamente"));
+    } finally {
+      setSalvando(false);
+    }
   };
 
   if (!item) return null;
@@ -137,7 +148,7 @@ export default function FinalizarItemVariacaoDialog({
                 Finalizar Item {itemIndex + 1} — {qty} pçs × {mm.toLocaleString("pt-BR")}mm
               </DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground">
-                Informe a metragem real tirada e anexe a foto do lote produzido
+                {permitirFoto ? "Informe a metragem real tirada e anexe a foto do lote produzido" : "Informe a metragem real produzida para finalizar o item"}
               </DialogDescription>
             </div>
           </div>
@@ -188,7 +199,7 @@ export default function FinalizarItemVariacaoDialog({
             </p>
           </div>
 
-          {/* Campo 2: Foto Obrigatória do Item Produzido */}
+          {permitirFoto && (
           <div className="space-y-1.5">
             <Label className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1">
               <Camera className="w-3.5 h-3.5 text-green-600" />
@@ -271,6 +282,7 @@ export default function FinalizarItemVariacaoDialog({
               </p>
             )}
           </div>
+          )}
 
           {/* Campo 3: Observação Opcional */}
           <div className="space-y-1">
@@ -287,7 +299,7 @@ export default function FinalizarItemVariacaoDialog({
         </div>
 
         <DialogFooter className="flex items-center justify-between gap-2 pt-2">
-          <Button variant="outline" size="sm" onClick={onClose}>
+          <Button variant="outline" size="sm" disabled={salvando} onClick={onClose}>
             Cancelar
           </Button>
           <Button
@@ -300,7 +312,9 @@ export default function FinalizarItemVariacaoDialog({
             }`}
             onClick={handleConfirmar}
           >
-            {uploading ? (
+            {salvando ? (
+              <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Finalizando...</>
+            ) : permitirFoto && uploading ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" /> Salvando foto na nuvem...
               </>

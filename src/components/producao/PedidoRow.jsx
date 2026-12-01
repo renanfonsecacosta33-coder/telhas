@@ -12,7 +12,7 @@ import { base44 } from "@/api/base44Client";
 import ValidacaoEtiquetaTelhasDialog from "@/components/producao/ValidacaoEtiquetaTelhasDialog";
 import ConfirmarInicioDialog from "@/components/producao/ConfirmarInicioDialog";
 import ConferirBobinaItemDialog from "@/components/producao/ConferirBobinaItemDialog";
-import FinalizarItemVariacaoDialog from "@/components/producao/FinalizarItemVariacaoDialog";
+import FinalizarItemVariacaoDialog from "@/components/producao/FinalizarItemVariacaoDialog"; import FotoFinalizacaoColagem from "@/components/producao/FotoFinalizacaoColagem";
 import IniciarOpOperadoresDialog from "@/components/producao/IniciarOpOperadoresDialog";
 import ItensVariacoesTelhas from "@/components/producao/ItensVariacoesTelhas";
 import PainelBobinaInferior from "@/components/producao/PainelBobinaInferior";
@@ -802,7 +802,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
   const mAtualNorm = maquinaNorm(p.maquina);
   const mPainelNorm = maquinaNorm(maquina);
   const mOrigemNorm = maquinaNorm(p.maquina_origem);
-  const isPainelColagem = mPainelNorm === "COLAGEM" || mAtualNorm === "COLAGEM" || p.status === "aguardando_colagem";
+  const isPainelColagem = mPainelNorm === "COLAGEM" || mAtualNorm === "COLAGEM" || p.status === "aguardando_colagem"; const permiteFotoFinalizacao = (mPainelNorm || mAtualNorm) === "COLAGEM";
   const precisaColagem = temEpsReal && !isPainelColagem;
   // TELHA BANDEJA: fluxo multi-etapa sequencial estrito (TP-40/Colonial → BANDEJA → COLAGEM)
   const isBandejaMultiEtapa = isTelhaBandeja(p);
@@ -1115,7 +1115,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
     targetItem.finalizado = true;
     targetItem.status = "finalizado";
     targetItem.metragem_real = metragemReal;
-    targetItem.foto_item_url = fotoUrl;
+    if (permiteFotoFinalizacao && fotoUrl) targetItem.foto_item_url = fotoUrl;
     targetItem.observacao = observacao;
     targetItem.finalizado_em = new Date().toISOString();
 
@@ -1207,11 +1207,11 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
     const proximo = novos.findIndex((it, i) => i > itemIndex && !it.iniciado && !it.finalizado);
     if (proximo >= 0) setConferirBobinaModal({ open: true, item: novos[proximo], index: proximo });
     playFinishSound();
-    toast.success(`Item ${itemIndex + 1} finalizado com foto e ${metragemReal}m real!`);
+    toast.success(`Item ${itemIndex + 1} finalizado com ${metragemReal}m real!`);
   };
 
   const handleReabrirItem = (index) => {
-    const ok = confirm(`Deseja reabrir o Item ${index + 1} para refazer a medição/foto?`);
+    const ok = confirm(`Deseja reabrir o Item ${index + 1} para refazer a medição?`);
     if (!ok) return;
     let vars = [];
     try { vars = JSON.parse(p.variacoes_telhas || "[]"); } catch { vars = []; }
@@ -1410,16 +1410,16 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
       setTelhasSandwichDialog(true);
       return;
     }
-    // Abre dialog de confirmação de metragem e foto obrigatória do fardo/telhas produzidas
+    // Confirma a metragem. Foto de finalização temporariamente somente na colagem.
     const metrosIniciais = (totaisProducaoPCP.metros > 0 ? totaisProducaoPCP.metros : p.metragem_planejada) || "";
     setMetragemReal(metrosIniciais.toString());
-    setFotoFinalizacaoUrl(p.foto_finalizacao_url || "");
+    setFotoFinalizacaoUrl(permiteFotoFinalizacao ? (p.foto_finalizacao_url || "") : "");
     setMetragemDialog(true);
   };
 
   const uploadFotoFinalizacaoPromiseRef = useRef(null);
 
-  const handleUploadFoto = async (e) => {
+  const handleUploadFoto = async (e) => { if (!permiteFotoFinalizacao) return;
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -1450,7 +1450,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
     setTelhasSandwichDialog(false);
     const metrosIniciais = (totaisProducaoPCP.metros > 0 ? totaisProducaoPCP.metros : p.metragem_planejada) || "";
     setMetragemReal(metrosIniciais.toString());
-    setFotoFinalizacaoUrl(p.foto_finalizacao_url || "");
+    setFotoFinalizacaoUrl(permiteFotoFinalizacao ? (p.foto_finalizacao_url || "") : "");
     setMetragemDialog(true);
   };
 
@@ -1462,8 +1462,8 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
     }
     // A foto é OPCIONAL: espera o envio por no máximo 6s e segue sem ela se demorar.
     // Um upload travado no tablet não pode mais segurar a finalização no servidor.
-    let urlFinalFoto = fotoFinalizacaoUrl;
-    if (uploadFotoFinalizacaoPromiseRef.current) {
+    let urlFinalFoto = permiteFotoFinalizacao ? fotoFinalizacaoUrl : "";
+    if (permiteFotoFinalizacao && uploadFotoFinalizacaoPromiseRef.current) {
       try {
         const urlP = await Promise.race([
           uploadFotoFinalizacaoPromiseRef.current,
@@ -2688,7 +2688,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
           open={finalizarItemModal.open}
           onClose={() => setFinalizarItemModal({ open: false, item: null, index: 0 })}
           item={finalizarItemModal.item}
-          itemIndex={finalizarItemModal.index}
+          itemIndex={finalizarItemModal.index} permitirFoto={permiteFotoFinalizacao}
           pedido={p}
           onConfirmarFinalizacao={handleConfirmarFinalizacaoItem}
         />
@@ -2874,68 +2874,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
                 )}
               </div>
 
-              {/* Foto obrigatória do material finalizado */}
-              <div className="space-y-2 border-t pt-4">
-                <div className="flex items-center justify-between">
-                  <Label className="text-sm font-bold flex items-center gap-1.5 text-slate-800 dark:text-slate-100">
-                    <Camera className="w-4 h-4 text-green-600" />
-                    <span>Foto do Material Finalizado *</span>
-                  </Label>
-                  <span className="text-[11px] font-bold text-slate-400 uppercase">Opcional</span>
-                </div>
-                {fotoFinalizacaoUrl ? (
-                  <div className="relative rounded-xl overflow-hidden border-2 border-green-500 shadow-md">
-                    <img src={fotoFinalizacaoUrl} alt="Material finalizado" className="w-full h-44 object-cover" />
-                    <div className="absolute bottom-2 left-2 bg-black/70 text-white text-[11px] font-bold px-2 py-0.5 rounded backdrop-blur-xs flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-green-400" /> Foto anexada
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setFotoFinalizacaoUrl("")}
-                      className="absolute top-2 right-2 bg-red-600 hover:bg-red-700 text-white rounded-full w-7 h-7 flex items-center justify-center text-sm shadow-lg transition-transform active:scale-95"
-                      title="Remover e tirar outra foto"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                ) : (
-                  <label className="flex flex-col items-center justify-center gap-2.5 border-2 border-dashed border-green-400 bg-green-50/40 dark:bg-green-950/20 rounded-xl p-6 cursor-pointer hover:border-green-600 hover:bg-green-50/70 transition-all shadow-2xs">
-                    {uploadingFoto ? (
-                      <>
-                        <div className="w-9 h-9 border-4 border-slate-200 border-t-green-600 rounded-full animate-spin" />
-                        <span className="text-xs font-bold text-slate-600">Comprimindo e enviando foto...</span>
-                      </>
-                    ) : (
-                      <>
-                        <div className="w-12 h-12 rounded-full bg-green-100 dark:bg-green-900/50 flex items-center justify-center shadow-xs">
-                          <Camera className="w-6 h-6 text-green-600" />
-                        </div>
-                        <div className="text-center">
-                          <span className="text-sm font-black text-green-700 dark:text-green-300 block">
-                            📸 Tirar foto do fardo / telhas produzidas
-                          </span>
-                          <span className="text-xs text-muted-foreground mt-0.5 block">
-                            Se quiser, anexe a foto do fardo para o controle de qualidade
-                          </span>
-                        </div>
-                      </>
-                    )}
-                    <input ref={cameraFinalizacaoInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleUploadFoto} disabled={uploadingFoto} />
-                  </label>
-                )}
-                {!fotoFinalizacaoUrl && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => cameraFinalizacaoInputRef.current?.click()}
-                    disabled={uploadingFoto}
-                    className="w-full gap-2 border-green-500/50 text-green-700 dark:text-green-300 hover:bg-green-50 dark:hover:bg-green-950/30 font-bold py-2 shadow-2xs"
-                  >
-                    <Camera className="w-4 h-4 text-green-600" />
-                    Abrir Câmera do Tablet
-                  </Button>
-                )}
-              </div>
+              {permiteFotoFinalizacao && <FotoFinalizacaoColagem fotoUrl={fotoFinalizacaoUrl} uploading={uploadingFoto} inputRef={cameraFinalizacaoInputRef} onUpload={handleUploadFoto} onRemover={() => setFotoFinalizacaoUrl("")} />}
             </div>
             <DialogFooter>
               <Button variant="outline" disabled={salvandoFinalizacao} onClick={() => setMetragemDialog(false)}>Cancelar</Button>

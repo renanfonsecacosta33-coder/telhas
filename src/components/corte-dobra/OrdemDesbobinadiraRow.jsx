@@ -5,7 +5,6 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import UploadButton from "@/components/ui/UploadButton";
 import { Play, Pause, Square, CheckCircle2, Timer, Coffee, Circle, AlertCircle, Clock, Camera, Loader2, Trash2, Layers, Image as ImageIcon, ScanLine, ShoppingCart, User, AlertTriangle, Ban, Truck, Zap, Sparkles, Edit } from "lucide-react";
 import { format } from "date-fns";
 import { formatarDataSegura } from "@/lib/formatData";
@@ -27,7 +26,6 @@ import {
 } from "@/lib/prioridadeHelper";
 import SmartImage from "@/components/ui/SmartImage";
 import { comprimirImagemParaUpload } from "@/lib/compressImage";
-import { enviarFotoProducao } from "@/lib/fotoUpload";
 import SenhaGestorDialog from "@/components/pcp/SenhaGestorDialog";
 import { getEspessuraNumeroDesb, isAbaixoDoMinimoDesbobinadeira02, ESPESSURA_MINIMA_DESBOBINADEIRA_02 } from "@/lib/regrasFabrica";
 import { useRegrasProducao } from "@/lib/regrasProducao";
@@ -75,17 +73,12 @@ function OrdemDesbobinadiraRow({ ordem: o, onUpdate, onDelete, isGestor, zoom = 
   const [pauseDialog, setPauseDialog] = useState(false);
   const [pauseMotivo, setPauseMotivo] = useState("");
   const [pauseTipo, setPauseTipo] = useState("setup");
-  const [fotoDialog, setFotoDialog] = useState(false);
-  const [uploadingFoto, setUploadingFoto] = useState(false);
   const [confirmarPesoDialog, setConfirmarPesoDialog] = useState(false);
   const [pesoRealLido, setPesoRealLido] = useState("");
-  const [tempFotoUrl, setTempFotoUrl] = useState("");
   const [tick, setTick] = useState(0);
   const [bloqueioDialog, setBloqueioDialog] = useState(false);
   const [ordemBloqueante, setOrdemBloqueante] = useState(null);
   const [acaoPendente, setAcaoPendente] = useState(null);
-  const fotoInputRef = useRef();
-  const fotoScanRef = useRef();
   const [validacaoDialog, setValidacaoDialog] = useState(false);
   const [confirmarExclusaoOpen, setConfirmarExclusaoOpen] = useState(false);
   const [confirmarCancelarOpen, setConfirmarCancelarOpen] = useState(false);
@@ -553,26 +546,10 @@ function OrdemDesbobinadiraRow({ ordem: o, onUpdate, onDelete, isGestor, zoom = 
   const handleFinalizar = () => {
     setPauseMotivo("");
     if (user?.permissions?.pular_foto_balanca) {
-      // Odoo-style: se tem permissão, ignora a foto e finaliza com peso teórico num clique só
       handleFinalizarComPesoTeorico();
     } else {
-      setFotoDialog(true);
-    }
-  };
-
-  const handleUploadFoto = async (file) => {
-    if (!file) return;
-    setUploadingFoto(true);
-    try {
-      const file_url = await enviarFotoProducao(file);
-      setTempFotoUrl(file_url);
       setPesoRealLido(Math.round(o.kg_estimado || 0).toString());
       setConfirmarPesoDialog(true);
-      setFotoDialog(false);
-    } catch (err) {
-      toast.error("Erro no upload da foto: " + err.message);
-    } finally {
-      setUploadingFoto(false);
     }
   };
 
@@ -583,14 +560,13 @@ function OrdemDesbobinadiraRow({ ordem: o, onUpdate, onDelete, isGestor, zoom = 
     }
     onUpdate(o.id, {
       status: "finalizado",
-      foto_finalizacao_url: tempFotoUrl || null,
+      foto_finalizacao_url: o.foto_finalizacao_url || null,
       peso_real_balanca_kg: null,
       tempo_producao_seg: prodSeg,
       inicio_producao_ts: null,
       data_finalizacao: format(new Date(), "yyyy-MM-dd"),
     });
     setConfirmarPesoDialog(false);
-    setFotoDialog(false);
     toast.success("Ordem finalizada com Peso Teórico estimado!");
   };
 
@@ -606,7 +582,7 @@ function OrdemDesbobinadiraRow({ ordem: o, onUpdate, onDelete, isGestor, zoom = 
     }
     onUpdate(o.id, {
       status: "finalizado",
-      foto_finalizacao_url: tempFotoUrl || null,
+      foto_finalizacao_url: o.foto_finalizacao_url || null,
       peso_real_balanca_kg: pesoNum,
       tempo_producao_seg: prodSeg,
       inicio_producao_ts: null,
@@ -1266,38 +1242,6 @@ function OrdemDesbobinadiraRow({ ordem: o, onUpdate, onDelete, isGestor, zoom = 
         </DialogContent>
       </Dialog>
 
-      {/* Dialog Finalizar — foto opcional com peso teórico */}
-      <Dialog open={fotoDialog} onOpenChange={setFotoDialog}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>Finalizar Ordem</DialogTitle></DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="bg-orange-50 border border-orange-200 rounded-xl p-4 text-center space-y-3">
-              <Camera className="w-10 h-10 mx-auto text-orange-500" />
-              <p className="font-semibold text-sm">Tirar foto da balança (Opcional)</p>
-              <p className="text-xs text-muted-foreground">Você pode tirar a foto da balança para aferir o peso real ou continuar com o peso teórico estimado.</p>
-              <input ref={fotoInputRef} type="file" accept="image/*" capture="environment" className="hidden"
-                onChange={e => handleUploadFoto(e.target.files[0])} />
-              <input ref={fotoScanRef} type="file" accept="image/*" className="hidden"
-                onChange={e => handleUploadFoto(e.target.files[0])} />
-              <UploadButton label="Tirar / Selecionar Foto da Balança" icon={Camera} cameraRef={fotoInputRef} fileRef={fotoScanRef} uploading={uploadingFoto} size="default" variant="default" />
-            </div>
-
-            {o.kg_estimado > 0 && (
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-center">
-                <p className="text-xs font-semibold text-slate-600">Peso Teórico Estimado</p>
-                <p className="text-xl font-bold text-slate-800">≈ {o.kg_estimado.toFixed(1)} kg</p>
-              </div>
-            )}
-          </div>
-          <DialogFooter className="flex-col sm:flex-row gap-2">
-            <Button variant="outline" onClick={() => setFotoDialog(false)}>Cancelar</Button>
-            <Button variant="secondary" onClick={handleFinalizarComPesoTeorico} className="gap-1 border-slate-300">
-              Usar Peso Teórico (≈ {(o.kg_estimado || 0).toFixed(1)} kg)
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       {/* Dialog Bloqueio — OP em andamento */}
       <Dialog open={bloqueioDialog} onOpenChange={setBloqueioDialog}>
         <DialogContent className="sm:max-w-md">
@@ -1340,13 +1284,6 @@ function OrdemDesbobinadiraRow({ ordem: o, onUpdate, onDelete, isGestor, zoom = 
               Você pode informar o peso real exibido no visor digital ou continuar com o peso teórico estimado:
             </p>
             
-            {/* Foto da Balança */}
-            {tempFotoUrl && (
-              <div className="border border-border rounded-xl overflow-hidden max-h-[220px] bg-slate-950 flex items-center justify-center shadow-inner">
-                <img src={tempFotoUrl} alt="Foto da balança" className="max-h-[220px] w-auto object-contain" />
-              </div>
-            )}
-
             {/* Input de Peso */}
             <div className="space-y-1.5">
               <Label className="text-slate-700 font-semibold text-xs">Peso Real Aferido na Balança (KG)</Label>
