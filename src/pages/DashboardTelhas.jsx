@@ -24,6 +24,7 @@ import HistoricoBobinasTelhas from "@/components/telhas/HistoricoBobinasTelhas";
 import KpiDetailSidebarTelhas from "@/components/telhas/KpiDetailSidebarTelhas";
 import MetrosAColarCard from "@/components/telhas/MetrosAColarCard";
 import RaioXMaquinasTelhas from "@/components/telhas/RaioXMaquinasTelhas";
+import PedidosColadosDialog from "@/components/telhas/PedidosColadosDialog";
 import MetrosTelhaProducaoCard from "@/components/telhas/MetrosTelhaProducaoCard";
 import ProjecaoTempoTelhasCard from "@/components/telhas/ProjecaoTempoTelhasCard";
 import AjustarMetragensModal from "@/components/telhas/AjustarMetragensModal";
@@ -76,6 +77,7 @@ export default function DashboardTelhas() {
   const [filtroInicio, setFiltroInicio] = useState(weekStart);
   const [filtroFim, setFiltroFim] = useState(weekEnd);
   const [kpiDetail, setKpiDetail] = useState(null);
+  const [coladosOpen, setColadosOpen] = useState(false);
   const [ajustarMetragensOpen, setAjustarMetragensOpen] = useState(false);
 
   // Meta diária configurável
@@ -708,7 +710,11 @@ export default function DashboardTelhas() {
             </div>
 
             {/* Total de Metros Colados */}
-            <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-xs flex items-center justify-between">
+            <div
+              onClick={() => setColadosOpen(true)}
+              title="Clique para ver os pedidos colados no período"
+              className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-xs hover:shadow-md transition-all cursor-pointer flex items-center justify-between"
+            >
               <div>
                 <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total de Metros Colados</p>
                 <div className="flex items-baseline gap-1 mt-1">
@@ -1198,6 +1204,13 @@ export default function DashboardTelhas() {
         open={!!quickActionOrder}
         onClose={() => setQuickActionOrder(null)}
         onUpdate={handleQuickUpdate}
+      />
+
+      {/* Pedidos colados no período */}
+      <PedidosColadosDialog
+        open={coladosOpen}
+        onClose={() => setColadosOpen(false)}
+        ordens={ordensPeriodo}
       />
 
       {/* Sidebar de Detalhe dos KPIs */}
