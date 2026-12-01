@@ -160,6 +160,10 @@ export function calcularMetrosPedido(p) {
     }
   }
 
+  // 0.05 Quantidade herdada do Odoo: metros exatamente como vieram na OF, sem recálculo.
+  const metrosOdoo = Number(p.metros_odoo) || 0;
+  if (metrosOdoo > 0) return Number(metrosOdoo.toFixed(2));
+
   // 0.1 Sanitização física de anomalias
   const metrosSanitizados = sanitizarMetrosAnormais(p);
   if (metrosSanitizados !== null && metrosSanitizados >= 0) {

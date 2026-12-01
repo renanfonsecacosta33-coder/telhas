@@ -453,6 +453,8 @@ export async function rotearPedidoTelhaDiretoParaMaquina({
   const unidadeOp = filialAtiva && filialAtiva !== "todas" ? filialAtiva : (pedido.unidade || "Matriz AJL");
   const modeloFinal = item.modelo || (detectarMaquinaTelha(textoCompleto) || maquina);
 
+  const unidadeOdooItem = String(item.unidade || "").toUpperCase();
+  const unidadeEhMetro = ["", "MT", "M", "MTS", "METRO", "METROS"].includes(unidadeOdooItem);
   const espNumOp = parseFloat(String(esp || "0.43").replace(",", ".")) || 0.43;
   const pesoEstimadoOpKg = Math.round(Number(metragemTotalLinear) * (espNumOp * 7.85 * 1.2) * (isDuplaTelha ? 2 : 1));
 
@@ -485,6 +487,8 @@ export async function rotearPedidoTelhaDiretoParaMaquina({
     quantidade_telhas: Number(qtdChapas) || 1,
     metragem_mm: Number(metragemMm) || null,
     metragem_planejada: Number(metragemTotalLinear) || 1,
+    // Quantidade herdada do Odoo: o que veio na OF é o que segue para a produção.
+    metros_odoo: unidadeEhMetro ? Number(item.quantidade) || null : null,
     kg_total: pesoEstimadoOpKg,
     variacoes_telhas: variacoesTelhasJson,
     observacoes: `Auto-Roteado PCP (Barracão Telhas) — ${descTexto}`.trim(),
