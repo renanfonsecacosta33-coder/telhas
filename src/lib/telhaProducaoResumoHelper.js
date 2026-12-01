@@ -123,7 +123,8 @@ export function resumirTelhasAProduzir({ pedidos = [], pedidosOdoo = [], bobinas
     if (!p) return;
     if (p.pedido_odoo_id) ofsComPedido.add(p.pedido_odoo_id);
     if (p.of_odoo_id) ofsComPedido.add(`of:${p.of_odoo_id}`);
-    if (p.status === "finalizado" || p.status === "cancelado") return;
+    // Aguardando colagem = telha ja perfilada: pertence ao card "Telhas a Colar", nao a "Telhas a Produzir".
+    if (p.status === "finalizado" || p.status === "cancelado" || p.status === "aguardando_colagem") return;
 
     const texto = `${p.produto || ""} ${p.modelo || ""}`;
     const metros = calcularMetrosPedido(p);
