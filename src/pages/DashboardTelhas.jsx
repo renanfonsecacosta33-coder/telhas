@@ -23,6 +23,7 @@ import QuickActionDialogTelhas from "@/components/telhas/QuickActionDialogTelhas
 import HistoricoBobinasTelhas from "@/components/telhas/HistoricoBobinasTelhas";
 import KpiDetailSidebarTelhas from "@/components/telhas/KpiDetailSidebarTelhas";
 import MetrosAColarCard from "@/components/telhas/MetrosAColarCard";
+import RaioXMaquinasTelhas from "@/components/telhas/RaioXMaquinasTelhas";
 import MetrosTelhaProducaoCard from "@/components/telhas/MetrosTelhaProducaoCard";
 import ProjecaoTempoTelhasCard from "@/components/telhas/ProjecaoTempoTelhasCard";
 import AjustarMetragensModal from "@/components/telhas/AjustarMetragensModal";
@@ -865,6 +866,9 @@ export default function DashboardTelhas() {
               </div>
             </div>
           </div>
+
+          {/* Raio-X: ranking de quem mais tirou telha no período */}
+          <RaioXMaquinasTelhas ordens={ordensPeriodo} maquinas={MAQUINAS_TELHAS} />
 
           {/* ══════════════ 3. COCKPIT DAS 8 MÁQUINAS (STATUS & FILAS) ══════════════ */}
           <div>
