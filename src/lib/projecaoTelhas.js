@@ -1,5 +1,6 @@
 import { hojeLocalISO } from "./dataLocal";
 import { modeloColagem } from "./colagemResumoHelper";
+import { calcularMetrosPedido } from "./metrosHelper";
 
 const DIA_MS = 86400000;
 const DIA_PARADO = 0; // domingo
@@ -110,7 +111,7 @@ export function agregarDias(pedidosFinalizados = [], opcoes = {}) {
     const unidade = String(p.unidade || "").trim() || "—";
     const chave = `${data}|${unidade}`;
     const dia = mapa[chave] || (mapa[chave] = { data, unidade, metros: 0, metros_colagem: 0, maquinas: {} });
-    const m = Number(p.metros) || Number(p.metragem_utilizada) || 0;
+    const m = calcularMetrosPedido(p);
     dia.metros += m;
     if (modeloColagem(p)) dia.metros_colagem += m;
     const maquina = String(p.maquina || p.maquina_origem || "").trim();
@@ -243,7 +244,7 @@ export function medirVelocidadesMaquinas(pedidosFinalizados = []) {
   (pedidosFinalizados || []).forEach((p) => {
     if (!p) return;
     const maquina = String(p.maquina || p.maquina_origem || "").trim();
-    const metros = Number(p.metros) || Number(p.metragem_utilizada) || 0;
+    const metros = calcularMetrosPedido(p);
     const colagem = maquina.toUpperCase() === "COLAGEM";
     const seg = colagem
       ? Number(p.tempo_colagem_seg) || Number(p.tempo_producao_seg) || 0

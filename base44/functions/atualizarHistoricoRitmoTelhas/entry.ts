@@ -47,6 +47,21 @@ function segundosDeProducao(p: any) {
   return seg;
 }
 
+/**
+ * Metros lineares reais da OP: a quantidade herdada do Odoo manda; sem ela,
+ * peças × medida; por último a metragem apontada pelo operador.
+ */
+function metrosDaOp(p: any) {
+  const odoo = Number(p?.metros_odoo) || 0;
+  if (odoo > 0) return odoo;
+  const pecas = Number(p?.metros) || Number(p?.quantidade_telhas) || 0;
+  const mm = Number(p?.metragem_mm) || 0;
+  if (pecas > 0 && mm > 0) return (pecas * mm) / 1000;
+  const utilizada = Number(p?.metragem_utilizada) || 0;
+  if (utilizada > 0) return utilizada;
+  return pecas;
+}
+
 function mediana(valores: number[]) {
   if (!valores.length) return 0;
   const ordenados = [...valores].sort((a, b) => a - b);
@@ -90,7 +105,7 @@ export default async function (req: Request) {
 
     for (const p of pedidos) {
       const data = String(p.data_finalizacao || '').slice(0, 10);
-      const metros = Number(p.metros) || Number(p.metragem_utilizada) || 0;
+      const metros = metrosDaOp(p);
       const maquina = String(p.maquina || p.maquina_origem || '').trim();
 
       if (data) {
