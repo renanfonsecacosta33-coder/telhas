@@ -756,11 +756,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
     })();
   };
 
-  const handleConfirmarColagemEps = async (pularFoto = false) => {
-    if (!fotoColagemEpsUrl && !pularFoto) {
-      alert("Por favor, tire uma foto do bloco de EPS para validar antes de iniciar!");
-      return;
-    }
+  const handleConfirmarColagemEps = async (pularFoto = true) => {
     setValidarEpsColagemOpen(false);
 
     let urlFinal = fotoColagemEpsUrl;
@@ -2936,59 +2932,15 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
                 </div>
               )}
 
-              {/* Tirar foto de confirmação pelo operador da colagem */}
-              <div className="space-y-2 border-t pt-3">
-                <Label className="text-xs font-bold text-slate-800 flex items-center gap-1">
-                  <Camera className="w-4 h-4 text-cyan-600" /> Tire uma foto do EPS que você pegou *
-                </Label>
-                {fotoColagemEpsUrl ? (
-                  <div className="relative border-2 border-cyan-500 rounded-xl overflow-hidden max-h-[150px] bg-slate-900 flex items-center justify-center">
-                    <img src={fotoColagemEpsUrl} alt="Foto colagem EPS" className="max-h-[150px] w-auto object-contain" />
-                    <button
-                      onClick={() => setFotoColagemEpsUrl("")}
-                      className="absolute top-2 right-2 bg-red-500 text-white rounded-full w-6 h-6 flex items-center justify-center text-xs shadow-lg hover:bg-red-600"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                ) : (
-                  <label className="flex flex-col items-center justify-center gap-2 border-2 border-dashed border-cyan-300 rounded-xl p-5 cursor-pointer hover:border-cyan-500 hover:bg-cyan-50/30 transition-colors">
-                    {uploadingFotoColagemEps ? (
-                      <>
-                        <div className="w-6 h-6 border-3 border-slate-200 border-t-cyan-600 rounded-full animate-spin" />
-                        <span className="text-xs text-slate-500">Enviando foto...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Camera className="w-8 h-8 text-cyan-500" />
-                        <span className="text-xs font-bold text-cyan-700">Tirar foto do bloco de EPS em mãos</span>
-                        <span className="text-[10px] text-slate-400">Obrigatório para iniciar a colagem</span>
-                      </>
-                    )}
-                    <input type="file" accept="image/*" capture="environment" className="hidden" onChange={handleUploadFotoColagemEps} disabled={uploadingFotoColagemEps} />
-                  </label>
-                )}
-              </div>
             </div>
-            <DialogFooter className="gap-2 sm:justify-between flex-wrap">
+            <DialogFooter className="gap-2">
+              <Button variant="outline" onClick={() => setValidarEpsColagemOpen(false)}>Cancelar</Button>
               <Button
-                type="button"
-                variant="ghost"
                 onClick={() => handleConfirmarColagemEps(true)}
-                className="text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 text-xs font-semibold"
+                className="bg-cyan-600 hover:bg-cyan-700 text-white gap-1.5"
               >
-                Iniciar Sem Foto (Modo Rápido)
+                <CheckCircle2 className="w-4 h-4" /> Confirmar e Iniciar Colagem
               </Button>
-              <div className="flex items-center gap-2">
-                <Button variant="outline" onClick={() => setValidarEpsColagemOpen(false)}>Cancelar</Button>
-                <Button
-                  onClick={() => handleConfirmarColagemEps(false)}
-                  disabled={!fotoColagemEpsUrl}
-                  className="bg-cyan-600 hover:bg-cyan-700 text-white gap-1.5"
-                >
-                  <CheckCircle2 className="w-4 h-4" /> Confirmar EPS e Iniciar Colagem
-                </Button>
-              </div>
             </DialogFooter>
           </DialogContent>
         </Dialog>
