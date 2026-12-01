@@ -174,7 +174,9 @@ export async function executarAuditoriaDiariaCompleta({ queryClient = null, usua
 
       // 1.5 Correção de Modelo Incompatível (ex: Cumeeira na TP-40)
       const ehCumeeira = /\bcumeeira\b/i.test(op.item_produto || op.produto || "");
-      if (ehCumeeira && op.maquina !== "CUMEEIRA" && op.status === "pendente" && !op.inicio_producao_ts) {
+      // A cumeeira nasce na máquina de telha (perfilação) e só depois vai para a CUMEEIRA:
+      // só é corrigida quando a perfilação já foi concluída e ela ficou na máquina errada.
+      if (ehCumeeira && op.perfilacao_concluida && op.maquina !== "CUMEEIRA" && op.status === "pendente" && !op.inicio_producao_ts) {
         try {
           await base44.entities.Pedido.update(op.id, {
             produto: "CUMEEIRA",

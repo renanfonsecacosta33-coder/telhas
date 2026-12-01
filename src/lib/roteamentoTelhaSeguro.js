@@ -1,4 +1,4 @@
-import { detectarMaquinaTelha, detectarTipoProdutoTelha } from "@/lib/pedidoOdooHelper";
+import { detectarMaquinaTelha, detectarTipoProdutoTelha, detectarPerfiladeiraCumeeira } from "@/lib/pedidoOdooHelper";
 
 const MAQUINAS = {
   TP25: "TP - 25",
@@ -15,7 +15,8 @@ export function resolverRoteamentoTelha(item) {
   const descricao = item.descricao || item.observacao || item.observacoes_odoo || item.observacoes || "";
   const prodTipo = detectarTipoProdutoTelha(nome, descricao);
 
-  if (prodTipo === "CUMEEIRA") return { prodTipo, maquina: "CUMEEIRA" };
+  // Cumeeira: primeiro passa pela máquina de telha (perfiladeira) e depois segue para a máquina CUMEEIRA
+  if (prodTipo === "CUMEEIRA") return { prodTipo, maquina: detectarPerfiladeiraCumeeira(nome, descricao) };
   if (prodTipo === "BOBININHA") return { prodTipo, maquina: "DESBOBINADOR" };
 
   // Prioridade 1: Máquina explicitamente programada pelo PCP (exceto Colagem temporária)

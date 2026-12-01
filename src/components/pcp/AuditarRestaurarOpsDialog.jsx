@@ -231,7 +231,7 @@ export default function AuditarRestaurarOpsDialog({
 
         // --- REGRA C: CUMEEIRA ATRIBUÍDA A MÁQUINA DE TELHAS ---
         const ehCumeeira = /\bCUMEEIRA\b/i.test(op.item_produto || op.produto || "");
-        if (ehCumeeira && op.maquina !== "CUMEEIRA") {
+        if (ehCumeeira && op.perfilacao_concluida && op.maquina !== "CUMEEIRA") {
           updates.produto = "CUMEEIRA";
           updates.maquina = "CUMEEIRA";
           updates.eps = "";

@@ -106,8 +106,12 @@ export async function reajustarTodasBobinasMaquinasAutomaticamente() {
       const ehTelha = !ehBobininha && (op.produto === "TELHA" || String(op.produto || "").toUpperCase().startsWith("TELHA"));
       const estaNoDesbobinadorErroneamente = (op.maquina === "DESBOBINADOR" || op.modelo === "DESBOBINADOR") && ehTelha;
 
+      // Cumeeira roda primeiro na máquina de telha (perfiladeira) e depois na máquina CUMEEIRA
+      const ehCumeeiraItem = /\bCUMEEIRA\b/i.test(textoItem);
       const maqEsperada = ehBobininha
         ? "DESBOBINADOR"
+        : ehCumeeiraItem
+        ? detectarPerfiladeiraCumeeira(textoItem)
         : detectarMaquinaTelha(textoItem);
 
       if (ehBobininha && op.produto !== "BOBININHA") {

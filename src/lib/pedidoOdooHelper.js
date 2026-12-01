@@ -947,6 +947,20 @@ export function detectarTipoProdutoTelha(produtoTexto = "", descricaoTexto = "")
   return "TELHA";
 }
 
+// Perfiladeira (máquina de telha) que tira a telha que dá origem à cumeeira.
+// Fluxo AJL: a cumeeira é perfilada na máquina de telha e só depois segue para a máquina CUMEEIRA.
+export function detectarPerfiladeiraCumeeira(produtoTexto = "", descricaoTexto = "") {
+  const texto = (typeof produtoTexto === "object" && produtoTexto !== null)
+    ? `${produtoTexto.produto || ""} ${produtoTexto.item_produto || ""} ${produtoTexto.modelo || ""} ${produtoTexto.descricao || ""} ${produtoTexto.observacoes_odoo || ""} ${produtoTexto.observacoes || ""}`
+    : `${produtoTexto || ""} ${descricaoTexto || ""}`;
+  const t = texto.toUpperCase();
+
+  if (/COLONIAL/.test(t)) return "COLONIAL";
+  if (/(TP\s*[-/]?\s*25|TR\s*[-/]?\s*25|TRAP[EÉ]ZIO\s*25|PERFIL\s*25|\b25\s*MM\b)/.test(t)) return "TP - 25";
+  if (/(ONDULAD|PERFIL\s*17|\b17\s*MM\b)/.test(t)) return "ONDULADA";
+  return "TP - 40";
+}
+
 // Detecta a máquina sugerida para Telhas com suporte abrangente a nomes de produtos e descrições das linhas
 // REGRA TÉCNICA AJL: A descrição do vendedor é a VERDADE ABSOLUTA se indicar um modelo explicitamente
 export function detectarMaquinaTelha(produtoTexto = "", descricaoTexto = "") {
