@@ -1,5 +1,6 @@
 import { base44 } from "@/api/base44Client";
 import { obterFilaPendente, removerItemFila, atualizarItemFila, limparTodaFilaOffline } from "./offlineStorage";
+import { sincronizarStatusOpPcp } from "./sincronizarOpPcpSeguro";
 import { toast } from "sonner";
 import { playFinishSound } from "./sounds";
 import { queryClientInstance } from "./query-client";
@@ -54,7 +55,19 @@ export async function sincronizarFilaOffline(options = {}) {
         if (tipo === "GENERIC_UPDATE" || tipo === "PEDIDO_UPDATE" || tipo === "ORDEM_CD_UPDATE") {
           const targetEntity = entidade || "Pedido";
           if (base44.entities[targetEntity] && registroId) {
-            await base44.entities[targetEntity].update(registroId, dados);
+            const salvo = await base44.entities[targetEntity].update(registroId, dados);
+            // 🔗 Apontamento que voltou da fila offline também precisa fechar a OF na Central PCP.
+            // Sem isso a OP fica finalizada no galpão e a OF continua "em produção" no PCP.
+            const statusProd = String(dados?.status || "").toLowerCase();
+            if (targetEntity === "Pedido" && ["em_producao", "pausado", "aguardando_colagem", "finalizado"].includes(statusProd)) {
+              try {
+                await sincronizarStatusOpPcp(salvo || { ...dados, id: registroId }, "Sincronização Offline");
+                queryClientInstance.invalidateQueries({ queryKey: ["pedidos-odoo-pcp"] });
+                queryClientInstance.invalidateQueries({ queryKey: ["resumo-pcp"] });
+              } catch (eSync) {
+                console.warn("[OfflineSync] Apontamento salvo; sincronização com PCP pendente:", eSync);
+              }
+            }
           }
         } else if (tipo === "GENERIC_CREATE" || tipo === "PEDIDO_CREATE") {
           const targetEntity = entidade || "Pedido";
