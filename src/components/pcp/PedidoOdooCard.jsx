@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import {
   Calendar, User, Tag, Layers, Scissors, Wind, Trash2, Star,
   Undo2, RefreshCw, Zap, CheckCircle2, ChevronDown, ChevronUp, Home,
-  Building2, ArrowRightLeft, Store, Clock, History, Truck, Lock, FileText
+  Building2, ArrowRightLeft, Store, Clock, History, Truck, Lock, FileText, Printer
 } from "lucide-react";
 import VisualizadorPdfModal from "@/components/pcp/VisualizadorPdfModal";
 import {
@@ -28,6 +28,7 @@ import temPendenciasDistribuicao from "@/lib/pendenciasDistribuicaoPcp";
 import { isLocalArmazenagemPinhais } from "@/lib/roteamentoPCP";
 import { verificarEstoquePedido } from "@/lib/estoqueMaterialHelper";
 import SimulacaoEstoqueMaterialDialog from "@/components/pcp/SimulacaoEstoqueMaterialDialog";
+import { obterInfoImpressaoEtiquetas } from "@/lib/etiquetaProdutoFinalizadoHelper";
 import ProcessoStepperPedido from "@/components/producao/ProcessoStepperPedido";
 import BadgeEnvio from "@/components/pcp/BadgeEnvioDistribuicao";
 import ModalConcluirEtapasRoteiro from "@/components/pcp/ModalConcluirEtapasRoteiro";
@@ -90,6 +91,7 @@ function PedidoOdooCard({
   selecionado = false, onToggleSelect, onDistribuir, onTransferir, onFinalizar100,
   onMarcarEntregue, onReverterEntregue,
   onVerHistorico,
+  onImprimirEtiquetas,
   defaultMinimizado, compacto = false, dentroDeGrupo = false,
   estoqueContext = null
 }) {
@@ -98,6 +100,7 @@ function PedidoOdooCard({
   const [simulacaoModalOpen, setSimulacaoModalOpen] = useState(false);
   const [modalEtapasOpen, setModalEtapasOpen] = useState(false);
   const [modalPdfAberto, setModalPdfAberto] = useState(false);
+  const infoEtiquetas = useMemo(() => obterInfoImpressaoEtiquetas([pedido]), [pedido]);
   const pct = progressoReal != null ? progressoReal : (pedido.percentual_concluido || 0);
   const isEntregue = Boolean(pedido.entregue || pedido.status_pcp === "entregue");
   const isConcluido = (pedido.status_pcp === "concluido" || pct >= 100) && !isEntregue;
@@ -374,6 +377,20 @@ function PedidoOdooCard({
             >
               <RefreshCw className={`w-3 h-3 ${sincronizando ? "animate-spin" : ""}`} />
             </button>
+            {onImprimirEtiquetas && (isConcluido || isEntregue) && (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onImprimirEtiquetas(pedido); }}
+                title={infoEtiquetas.jaImpressa ? "Etiquetas já impressas — clique para reimprimir" : "Imprimir etiquetas dos produtos"}
+                className={`p-1 rounded transition-colors cursor-pointer ${
+                  infoEtiquetas.jaImpressa
+                    ? "text-emerald-600 bg-emerald-500/15 hover:bg-emerald-500/25"
+                    : "text-emerald-500 hover:text-emerald-600 hover:bg-emerald-500/10"
+                }`}
+              >
+                <Printer className="w-3 h-3" />
+              </button>
+            )}
             {onVerHistorico && (
               <button
                 type="button"
@@ -510,7 +527,23 @@ function PedidoOdooCard({
               </div>
             )}
 
-            {isConcluido && !isEntregue && onMarcarEntregue && (
+            {(isConcluido || isEntregue) && onImprimirEtiquetas && (
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onImprimirEtiquetas(pedido); }}
+          className={`w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold shadow-sm transition-all cursor-pointer ${
+            infoEtiquetas.jaImpressa
+              ? "bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-400/70"
+              : "bg-emerald-600 hover:bg-emerald-700 text-white"
+          }`}
+          title="Imprimir etiquetas térmicas individuais por produto"
+        >
+          <Printer className="w-3.5 h-3.5" />
+          <span>{infoEtiquetas.jaImpressa ? "Etiquetas Impressas (Reimprimir)" : "Imprimir Etiquetas"}</span>
+        </button>
+      )}
+
+      {isConcluido && !isEntregue && onMarcarEntregue && (
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onMarcarEntregue(pedido); }}
@@ -641,6 +674,20 @@ function PedidoOdooCard({
             >
               <RefreshCw className={`w-3.5 h-3.5 ${sincronizando ? "animate-spin" : ""}`} />
             </button>
+            {onImprimirEtiquetas && (isConcluido || isEntregue) && (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onImprimirEtiquetas(pedido); }}
+                title={infoEtiquetas.jaImpressa ? "Etiquetas já impressas — clique para reimprimir" : "Imprimir etiquetas dos produtos"}
+                className={`p-1 rounded transition-colors cursor-pointer ${
+                  infoEtiquetas.jaImpressa
+                    ? "text-emerald-600 bg-emerald-500/15 hover:bg-emerald-500/25"
+                    : "text-emerald-500 hover:text-emerald-600 hover:bg-emerald-500/10"
+                }`}
+              >
+                <Printer className="w-3 h-3" />
+              </button>
+            )}
             {onVerHistorico && (
               <button
                 type="button"
@@ -908,6 +955,22 @@ function PedidoOdooCard({
         >
           <Undo2 className="w-3.5 h-3.5" />
           Retirar da Fila do Galpão
+        </button>
+      )}
+
+      {(isConcluido || isEntregue) && onImprimirEtiquetas && (
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onImprimirEtiquetas(pedido); }}
+          className={`w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold shadow-sm transition-all cursor-pointer ${
+            infoEtiquetas.jaImpressa
+              ? "bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-400/70"
+              : "bg-emerald-600 hover:bg-emerald-700 text-white"
+          }`}
+          title="Imprimir etiquetas térmicas individuais por produto"
+        >
+          <Printer className="w-3.5 h-3.5" />
+          <span>{infoEtiquetas.jaImpressa ? "Etiquetas Impressas (Reimprimir)" : "Imprimir Etiquetas"}</span>
         </button>
       )}
 

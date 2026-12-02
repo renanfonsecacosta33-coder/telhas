@@ -77,6 +77,7 @@ const Laser = lazy(() => import('@/pages/corte-dobra/maquinas/Laser'));
 const Dobra4m = lazy(() => import('@/pages/corte-dobra/maquinas/Dobra4m'));
 const MapaBarracao = lazy(() => import('@/pages/corte-dobra/MapaBarracao'));
 const BobinaQR = lazy(() => import('@/pages/BobinaQR'));
+const EtiquetaCustoQR = lazy(() => import('@/pages/EtiquetaCustoQR'));
 const Logistica = lazy(() => import('@/pages/corte-dobra/Logistica'));
 const LogisticaStandalone = lazy(() => import('@/pages/Logistica'));
 const CentralAlertas = lazy(() => import('@/pages/corte-dobra/CentralAlertas'));
@@ -234,7 +235,12 @@ function App() {
         <OfflineProvider>
           <OfflineStatusBar />
           <Router future={{ v7_startTransition: true }}>
-            <AuthenticatedApp />
+            <Suspense fallback={<RouteLoading />}>
+              <Routes>
+                <Route path="/etiqueta-custo/:pedido" element={<EtiquetaCustoQR />} />
+                <Route path="/*" element={<AuthenticatedApp />} />
+              </Routes>
+            </Suspense>
           </Router>
           <Toaster />
           <SonnerToaster />

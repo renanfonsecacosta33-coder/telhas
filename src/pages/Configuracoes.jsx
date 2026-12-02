@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Plus, Settings, GripVertical, Pencil, Trash2, Eye, EyeOff, Ruler, Camera, Scale, ShieldCheck, ScanLine, Users, Zap, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import ToleranciaEspessuraManager from "@/components/admin/ToleranciaEspessuraManager";
+import SenhaQrCustoManager from "@/components/admin/SenhaQrCustoManager";
 import { useRegrasProducao, setRegraProducao } from "@/lib/regrasProducao";
 
 const ICONES_DISPONIVEIS = [
@@ -125,6 +126,9 @@ export default function Configuracoes() {
       {/* Tab 1: Regras da Fábrica */}
       {activeTab === "regras" && (
         <div className="space-y-6">
+          {/* Card 0: Senha do QR Code de Custos de Produção (Admin/Gestor) */}
+          <SenhaQrCustoManager />
+
           {/* Card 1: Validação de Etiquetas & IA */}
           <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-sm">
             <div className="px-5 py-4 border-b border-border bg-muted/40 flex items-center justify-between">

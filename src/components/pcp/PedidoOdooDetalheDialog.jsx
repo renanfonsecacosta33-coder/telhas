@@ -37,7 +37,8 @@ import {
   Calendar,
   Lock,
   AlertTriangle,
-  FileText
+  FileText,
+  Printer
 } from "lucide-react";
 import VisualizadorPdfModal from "@/components/pcp/VisualizadorPdfModal";
 import { formatDataBR, slaDiasPorCategoria } from "@/lib/sla";
@@ -61,7 +62,7 @@ import EditarItensOdooDialog from "@/components/pcp/EditarItensOdooDialog";
 export default function PedidoOdooDetalheDialog({
   pedido, open, onOpenChange, onDistribuir, distribuindo,
   onExcluirOS, onRetirarFila, onTogglePrioridade, onSetPrioridade, onToggleItem,
-  onDevolverPCP, onTransferir, onVerHistorico, showTracking = false, progressoReal, onAtualizado,
+  onDevolverPCP, onTransferir, onVerHistorico, onImprimirEtiquetas, showTracking = false, progressoReal, onAtualizado,
   onProgramarItem, onProgramarTodosItens,
   estoqueContext = null,
   pedidosProducao = [], ordensCD = []
@@ -397,6 +398,18 @@ export default function PedidoOdooDetalheDialog({
                   <RefreshCw className={`w-3.5 h-3.5 ${sincronizando ? "animate-spin text-blue-600" : "text-blue-500"}`} />
                   <span className="hidden sm:inline">{sincronizando ? "Sincronizando..." : "Sincronizar"}</span>
                 </Button>
+
+                {onImprimirEtiquetas && ((pedidoLocal || pedido)?.status_pcp === "concluido" || (pedidoLocal || pedido)?.entregue || (progressoReal != null ? progressoReal : (pedidoLocal || pedido)?.percentual_concluido || 0) >= 100) && (
+                  <Button
+                    size="sm"
+                    onClick={() => onImprimirEtiquetas(pedidoLocal || pedido)}
+                    className="h-7 px-2.5 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                    title="Imprimir etiquetas térmicas individuais por produto finalizado"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Etiquetas</span>
+                  </Button>
+                )}
 
                 {onVerHistorico && (
                   <Button

@@ -1,0 +1,52 @@
+{
+  "name": "ConfiguracaoSegurancaQR",
+  "type": "object",
+  "properties": {
+    "chave": {
+      "type": "string",
+      "description": "Identificador unico da configuracao de seguranca (ex: qr_custo_etiqueta)"
+    },
+    "senha_hash": {
+      "type": "string",
+      "description": "Hash SHA-256 com salt aleatorio no formato salt:hex (nunca armazenar senha em texto puro)"
+    },
+    "atualizado_por": {
+      "type": "string",
+      "description": "Login/nome do administrador ou gestor que atualizou a senha"
+    },
+    "atualizado_em": {
+      "type": "string",
+      "description": "Timestamp ISO da ultima alteracao da senha"
+    }
+  },
+  "required": [
+    "chave",
+    "senha_hash"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        { "user_condition": { "role": "admin" } },
+        { "user_condition": { "role": "super_admin" } }
+      ]
+    },
+    "read": {
+      "$or": [
+        { "user_condition": { "role": "admin" } },
+        { "user_condition": { "role": "super_admin" } }
+      ]
+    },
+    "update": {
+      "$or": [
+        { "user_condition": { "role": "admin" } },
+        { "user_condition": { "role": "super_admin" } }
+      ]
+    },
+    "delete": {
+      "$or": [
+        { "user_condition": { "role": "admin" } },
+        { "user_condition": { "role": "super_admin" } }
+      ]
+    }
+  }
+}

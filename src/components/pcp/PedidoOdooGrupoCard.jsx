@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import {
   ChevronDown, ChevronUp, Layers, User, Calendar, Send,
   CheckCircle2, Trash2, Clock, Truck, Lock,
-  ArrowRightLeft, RefreshCw, MoreHorizontal, History, FileText
+  ArrowRightLeft, RefreshCw, MoreHorizontal, History, FileText, Printer, Tag
 } from "lucide-react";
 import VisualizadorPdfModal from "@/components/pcp/VisualizadorPdfModal";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -24,6 +24,7 @@ import {
   isPedidoRota
 } from "@/lib/prioridadeHelper";
 import { formatarTempoEntregaRelativo } from "@/lib/relatorioEntregasHelper";
+import { obterInfoImpressaoEtiquetas } from "@/lib/etiquetaProdutoFinalizadoHelper";
 
 /**
  * Card Consolidado do Pedido de Venda (Acordeon Executivo).
@@ -56,12 +57,14 @@ function PedidoOdooGrupoCard({
   onSetPrioridade,
   onSetPrioridadeGrupo,
   onVerHistorico,
+  onImprimirEtiquetas,
   estoqueContext = null
 }) {
   const [simulacaoGrupoOpen, setSimulacaoGrupoOpen] = useState(false);
   const [modalPdfAberto, setModalPdfAberto] = useState(false);
   const ofs = grupo.ofs || [];
   const totalOfs = ofs.length;
+  const infoEtiquetas = useMemo(() => obterInfoImpressaoEtiquetas(ofs), [ofs]);
 
   // Somente PDF oficial do pedido (nunca usar croquis anexo_1..10 como PDF do pedido)
   const pdfUrlGrupo = useMemo(() => {
@@ -549,6 +552,32 @@ function PedidoOdooGrupoCard({
                 </Button>
               )}
 
+              {onImprimirEtiquetas && (isPedidoTotalConcluido || isPedidoEntregue) && (
+                <Button
+                  size="sm"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onImprimirEtiquetas(grupo);
+                  }}
+                  className={
+                    infoEtiquetas.jaImpressa
+                      ? "bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-400/70 font-bold text-xs h-8 gap-1.5 shadow-sm"
+                      : "bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs h-8 gap-1.5 shadow-sm"
+                  }
+                  title={
+                    infoEtiquetas.jaImpressa
+                      ? `Etiquetas já impressas por ${infoEtiquetas.ultimoUsuario || "PCP"} em ${infoEtiquetas.ultimaDataFormatada || ""} — clique para reimprimir`
+                      : `Imprimir etiquetas térmicas individuais por produto do Pedido #${grupo.numero_pedido}`
+                  }
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">
+                    {infoEtiquetas.jaImpressa ? "Etiquetas Impressas" : "Etiquetas"}
+                  </span>
+                  {infoEtiquetas.jaImpressa && <CheckCircle2 className="w-3 h-3" />}
+                </Button>
+              )}
+
               {onMarcarGrupoEntregue && isPedidoTotalConcluido && !isPedidoEntregue && (
                 <Button
                   size="sm"
@@ -609,6 +638,12 @@ function PedidoOdooGrupoCard({
                         Sincronizar c/ Odoo
                       </DropdownMenuItem>
                     )}
+                      {onImprimirEtiquetas && (isPedidoTotalConcluido || isPedidoEntregue) && (
+                        <DropdownMenuItem onClick={() => onImprimirEtiquetas(grupo)} className="gap-2 cursor-pointer font-semibold text-emerald-700 dark:text-emerald-300">
+                          <Tag className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                          <span>{infoEtiquetas.jaImpressa ? "Reimprimir Etiquetas" : "Imprimir Etiquetas"}</span>
+                        </DropdownMenuItem>
+                      )}
                       {onVerHistorico && (
                         <DropdownMenuItem onClick={() => onVerHistorico(grupo)} className="gap-2 cursor-pointer font-medium">
                           <History className="w-3.5 h-3.5 text-blue-500" />

@@ -21,7 +21,8 @@ import {
   Calendar,
   Layers,
   MessageSquare,
-  ShieldCheck
+  ShieldCheck,
+  Printer
 } from "lucide-react";
 import {
   formatarDataHoraBrasilia,
@@ -179,6 +180,10 @@ export default function HistoricoMovimentacaoDialog({
             tipo = "devolucao";
             if (!origem) origem = "Central PCP";
             titulo = "Devolução à Mesa do PCP";
+          } else if (acaoStr.includes("etiqueta")) {
+            tipo = "etiqueta";
+            if (!origem) origem = "Central PCP";
+            titulo = "🏷️ Etiquetas de Produto Impressas";
           } else if (acaoStr.includes("etapa")) {
             tipo = "etapa";
             if (!origem) origem = "Modal Etapas PCP";
@@ -464,6 +469,9 @@ export default function HistoricoMovimentacaoDialog({
                   } else if (ev.tipo === "entregue") {
                     badgeColor = "bg-sky-100 text-sky-900 border-sky-300 dark:bg-sky-950 dark:text-sky-200 dark:border-sky-700";
                     IconComponent = Truck;
+                  } else if (ev.tipo === "etiqueta") {
+                    badgeColor = "bg-teal-100 text-teal-900 border-teal-300 dark:bg-teal-950 dark:text-teal-200 dark:border-teal-700";
+                    IconComponent = Printer;
                   } else if (ev.tipo === "etapa") {
                     badgeColor = "bg-indigo-100 text-indigo-900 border-indigo-300 dark:bg-indigo-950 dark:text-indigo-200 dark:border-indigo-700";
                     IconComponent = Layers;

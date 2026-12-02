@@ -53,6 +53,7 @@ import FilaPagination from "@/components/pcp/FilaPagination";
 import { montarConsultaPcp, buscarOpsDasOfs, assinaturaIds, filtrarPedidosPcp } from "@/lib/consultaFilaPcp"; import useFecharProduzidosPcp from "@/hooks/useFecharProduzidosPcp"; import useReconciliarDistribuicaoPcp from "@/hooks/useReconciliarDistribuicaoPcp"; import { pedidoComProducaoIniciada, pedidoNaoDistribuido, pedidoDistribuidoNaMaquina, OPCOES_MES } from "@/lib/filtroStatusPcp";
 import { getPesoOrdenacaoPrioridade, formatarDataProgramadaAmigavel, hasPrioridadeDefinida, montarUpdatesPrioridade, normalizarPrioridadeNivelNumerico } from "@/lib/prioridadeHelper";
 import ModalPrioridadeObrigatoria from "@/components/pcp/ModalPrioridadeObrigatoria";
+import EtiquetasPedidoFinalizadoModal from "@/components/pcp/EtiquetasPedidoFinalizadoModal";
 import { verificarEstoquePedido } from "@/lib/estoqueMaterialHelper";
 import { usePreBaixaBobinas } from "@/hooks/usePreBaixaBobinas";
 
@@ -264,6 +265,27 @@ export default function CentralPCP() {
       setModalHistoricoMov({ aberto: true, grupo: pedidoOuGrupo, pedido: null });
     } else {
       setModalHistoricoMov({ aberto: true, grupo: null, pedido: pedidoOuGrupo });
+    }
+  };
+
+  // Modal de Impressão de Etiquetas Térmicas por Produto Finalizado (Fase 1)
+  const [modalEtiquetas, setModalEtiquetas] = useState({
+    aberto: false,
+    alvo: null,
+  });
+
+  const handleAbrirEtiquetas = (pedidoOuGrupo) => {
+    if (!pedidoOuGrupo) return;
+    if (pedidoOuGrupo.ofs && Array.isArray(pedidoOuGrupo.ofs)) {
+      setModalEtiquetas({
+        aberto: true,
+        alvo: { grupo: pedidoOuGrupo, ofs: pedidoOuGrupo.ofs },
+      });
+    } else {
+      setModalEtiquetas({
+        aberto: true,
+        alvo: { pedido: pedidoOuGrupo, ofs: [pedidoOuGrupo] },
+      });
     }
   };
 
@@ -2969,6 +2991,7 @@ export default function CentralPCP() {
                 onRetirarFila: handleRetirarFila, onTogglePrioridade: handleTogglePrioridade,
                 onSetPrioridade: handleSetPrioridade, onSetPrioridadeGrupo: handleSetPrioridadeGrupo,
                 onVerHistorico: handleAbrirHistoricoMovimentacao,
+                onImprimirEtiquetas: handleAbrirEtiquetas,
                 onTransferir: (p) => setModalTransferir({ aberto: true, pedidos: [p] }),
                 onTransferirGrupo: (g) => setModalTransferir({ aberto: true, pedidos: g.ofs || [] }),
                 onFinalizarGrupo100: handleSolicitarFinalizar100,
@@ -2982,6 +3005,7 @@ export default function CentralPCP() {
                 onDelete: solicitarExclusaoIndividual, onRetirarFila: handleRetirarFila,
                 onTogglePrioridade: handleTogglePrioridade, onSetPrioridade: handleSetPrioridade,
                 onVerHistorico: handleAbrirHistoricoMovimentacao,
+                onImprimirEtiquetas: handleAbrirEtiquetas,
                 onTransferir: (p) => setModalTransferir({ aberto: true, pedidos: [p] }),
                 onFinalizar100: (p) => handleSolicitarFinalizar100([p]),
                 onMarcarEntregue: (p) => handleMarcarEntregue([p]),
@@ -3003,6 +3027,7 @@ export default function CentralPCP() {
           onTogglePrioridade: handleTogglePrioridade, onSetPrioridade: handleSetPrioridade,
           onToggleItem: handleToggleItem, onProgramarItem: handleProgramarItem,
           onProgramarTodosItens: handleProgramarTodosItens, onVerHistorico: handleAbrirHistoricoMovimentacao,
+          onImprimirEtiquetas: handleAbrirEtiquetas,
           onTransferir: (p) => setModalTransferir({ aberto: true, pedidos: [p] }), estoqueContext,
           onAtualizado: () => {
             queryClient.invalidateQueries({ queryKey: ["pedidos-odoo-pcp"] });
@@ -3352,6 +3377,20 @@ export default function CentralPCP() {
         pedidos={modalPrioridadeObrigatoria.pedidos}
         onConfirmarPrioridadeEDistribuir={handleConfirmarPrioridadeObrigatoria}
         salvando={salvandoPrioridadeObrigatoria}
+      />
+
+      {/* 🏷️ Modal de Etiquetas Térmicas por Produto Finalizado (100×70mm / 100×150mm + ZPL + QR de Custos) */}
+      <EtiquetasPedidoFinalizadoModal
+        open={modalEtiquetas.aberto}
+        onOpenChange={(aberto) => {
+          if (!aberto) setModalEtiquetas({ aberto: false, alvo: null });
+        }}
+        alvo={modalEtiquetas.alvo}
+        pedidosProducao={pedidosProducao}
+        ordensCD={ordensCD}
+        onEtiquetasImpressas={() => {
+          queryClient.invalidateQueries({ queryKey: ["pedidos-odoo-pcp"] });
+        }}
       />
       </div>
     </div>
