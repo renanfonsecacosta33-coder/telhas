@@ -63,18 +63,11 @@ function PedidoOdooGrupoCard({
   const ofs = grupo.ofs || [];
   const totalOfs = ofs.length;
 
+  // Somente PDF oficial do pedido (nunca usar croquis anexo_1..10 como PDF do pedido)
   const pdfUrlGrupo = useMemo(() => {
     if (grupo?.pdf_pedido_url) return grupo.pdf_pedido_url;
-    if (grupo?.pdf_url) return grupo.pdf_url;
-    const ofComPdf = ofs.find(o => o?.pdf_pedido_url || o?.pdf_url);
+    const ofComPdf = ofs.find((o) => o?.pdf_pedido_url);
     if (ofComPdf?.pdf_pedido_url) return ofComPdf.pdf_pedido_url;
-    if (ofComPdf?.pdf_url) return ofComPdf.pdf_url;
-    for (let i = 1; i <= 10; i++) {
-      const anexo = grupo?.[`anexo_${i}_url`];
-      if (typeof anexo === "string" && (anexo.toLowerCase().includes(".pdf") || anexo.toLowerCase().startsWith("data:application/pdf"))) {
-        return anexo;
-      }
-    }
     return "";
   }, [grupo, ofs]);
   const idsDoGrupo = ofs.map(p => p.id);

@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { base44 } from "@/api/base44Client";
 import { parseRotaImage } from "@/lib/rotaParser";
 import { comprimirImagemParaUpload } from "@/lib/compressImage";
+import { numeroOdooRota } from "@/lib/pedidoPdfHelper";
 import { useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import {
@@ -27,8 +28,7 @@ import {
   Clock,
   Sparkles,
   ArrowRight,
-  CheckCircle2,
-  RefreshCw
+  CheckCircle2
 } from "lucide-react";
 import { toast } from "sonner";
 import UploadButton from "@/components/ui/UploadButton";
@@ -46,8 +46,6 @@ export default function NovaCargaDialog({ open, onClose, filialAtiva }) {
   const [placa, setPlaca] = useState("");
 
   const [saving, setSaving] = useState(false);
-  const [statusPdfsOdoo, setStatusPdfsOdoo] = useState(null); // 'solicitando' | 'sucesso' | 'erro'
-  const [qtdPdfsOdoo, setQtdPdfsOdoo] = useState(0);
   const [viewerUrl, setViewerUrl] = useState(null);
   const [viewerName, setViewerName] = useState("");
 
@@ -62,8 +60,6 @@ export default function NovaCargaDialog({ open, onClose, filialAtiva }) {
         setRotaImagemUrl("");
         setRotaImagemNome("");
         setParsed(null);
-        setStatusPdfsOdoo(null);
-        setQtdPdfsOdoo(0);
         setObs("");
         setMotorista("");
         setPlaca("");
@@ -90,50 +86,46 @@ export default function NovaCargaDialog({ open, onClose, filialAtiva }) {
     }
   };
 
-  const dispararSolicitacaoPdfsOdoo = (pedidosArray, tituloRota) => {
-    const pedidosParaPdf = (pedidosArray || []).map((i) => i.numero_pedido).filter(Boolean);
-    if (pedidosParaPdf.length === 0) return;
-
-    setStatusPdfsOdoo("solicitando");
-    setQtdPdfsOdoo(pedidosParaPdf.length);
-    toast.info(`🔄 Solicitando PDFs de ${pedidosParaPdf.length} pedidos ao Odoo ERP...`, {
-      duration: 3500,
-    });
-
-    base44.functions
-      .invoke("solicitarPdfsOdoo", {
-        pedidos: pedidosParaPdf,
-        rota_titulo: tituloRota || "Rota de Entrega",
-      })
-      .then((res) => {
-        if (res?.data?.success) {
-          setStatusPdfsOdoo("sucesso");
-          toast.success(`✅ Solicitação de PDFs disparada ao Odoo (${pedidosParaPdf.length} pedidos)!`);
-        } else {
-          setStatusPdfsOdoo("erro");
-          toast.error(res?.data?.message || "Odoo não confirmou a solicitação dos PDFs.");
+  const handleEditarNumeroItem = (index, campo, valor) => {
+    setParsed((prev) => {
+      if (!prev) return prev;
+      const novosItens = (prev.itens || []).map((it, i) => {
+        if (i !== index) return it;
+        if (campo === "numero_pedido") {
+          const odooIgualAoPedido =
+            !it._temOdooDistinto &&
+            (!it.numero_odoo ||
+              String(it.numero_odoo).trim() === String(it.numero_pedido || "").trim());
+          return {
+            ...it,
+            numero_pedido: valor,
+            ...(odooIgualAoPedido ? { numero_odoo: valor } : {}),
+          };
         }
-      })
-      .catch((err) => {
-        console.warn("[NovaCargaDialog] Erro ao disparar solicitação de PDFs:", err);
-        setStatusPdfsOdoo("erro");
+        return { ...it, [campo]: valor };
       });
+      return { ...prev, itens: novosItens };
+    });
   };
 
   const parseRota = async (imageUrl) => {
     setParsing(true);
     setParsed(null);
-    setStatusPdfsOdoo(null);
     try {
       const parsedData = await parseRotaImage(imageUrl, filialAtiva);
-      setParsed(parsedData);
+      const itensMarcados = (parsedData.itens || []).map((it) => ({
+        ...it,
+        _temOdooDistinto:
+          Boolean(it.numero_odoo) &&
+          String(it.numero_odoo).trim() !== String(it.numero_pedido || "").trim(),
+      }));
+      setParsed({ ...parsedData, itens: itensMarcados });
       if (parsedData.motorista_nome) setMotorista(parsedData.motorista_nome);
       if (parsedData.placa) setPlaca(parsedData.placa.toUpperCase());
       if (parsedData.nota_geral && !obs) setObs(parsedData.nota_geral);
-      toast.success(`${parsedData.itens?.length || 0} pedidos lidos da imagem pela IA!`);
-
-      // 🚀 GATILHO IMEDIATO AO COLOCAR A FOTO: Pede os PDFs dos pedidos ao Odoo no mesmo instante!
-      dispararSolicitacaoPdfsOdoo(parsedData.itens, parsedData.titulo);
+      toast.success(
+        `${parsedData.itens?.length || 0} pedidos lidos pela IA! Confira os números antes de salvar.`
+      );
     } catch (e) {
       toast.error("Erro ao ler imagem com IA: " + (e?.message || ""));
     } finally {
@@ -156,6 +148,12 @@ export default function NovaCargaDialog({ open, onClose, filialAtiva }) {
         ? filialAtiva
         : "Matriz AJL";
 
+      const itensLimpos = (parsed.itens || []).map(({ _temOdooDistinto, ...it }) => ({
+        ...it,
+        numero_pedido: String(it.numero_pedido || "").trim(),
+        numero_odoo: String(it.numero_odoo || "").trim(),
+      }));
+
       const rotaSalva = await base44.entities.RotaEntrega.create({
         titulo: parsed.titulo || "Rota de Entrega",
         rota_imagem_url: rotaImagemUrl,
@@ -164,7 +162,7 @@ export default function NovaCargaDialog({ open, onClose, filialAtiva }) {
         embarque_date: parsed.embarque_date || "",
         total_valor: parsed.total_valor || "",
         nota_geral: parsed.nota_geral || "",
-        itens_json: JSON.stringify(parsed.itens || []),
+        itens_json: JSON.stringify(itensLimpos),
         observacao: obs,
         motorista_nome: motorista,
         placa: placa,
@@ -182,19 +180,37 @@ export default function NovaCargaDialog({ open, onClose, filialAtiva }) {
           unidade,
           motorista: motorista,
           placa: placa,
-          itens_count: parsed.itens?.length || 0,
+          itens_count: itensLimpos.length,
           entrega_date: parsed.entrega_date || "",
         })
         .catch(() => {});
 
-      // A rota já existe quando os PDFs chegam, inclusive para vendas sem OF.
-      // O servidor usa os números Odoo da rota e solicita somente os faltantes.
-      base44.functions.invoke("solicitarPdfsOdoo", { rota_id: rotaSalva.id })
-        .then(({ data }) => {
-          queryClient.invalidateQueries({ queryKey: ["rotas-entrega"] });
-          if (!data?.success) toast.error(data?.message || "Falha ao solicitar PDFs ao Odoo.");
-        })
-        .catch((erro) => toast.error("Não foi possível solicitar os PDFs: " + erro.message));
+      // Único disparo cadenciado APÓS salvar a rota (evita rajadas duplicadas, 429 e PDFs sem rota salva)
+      const temPedidoValido = itensLimpos.some((it) => Boolean(numeroOdooRota(it)));
+      if (temPedidoValido) {
+        toast.info("Solicitando PDFs dos pedidos conferidos ao Odoo ERP...", { duration: 4000 });
+        base44.functions
+          .invoke("solicitarPdfsOdoo", { rota_id: rotaSalva.id, forcar: false })
+          .then((raw) => {
+            const data = raw?.data || raw;
+            queryClient.invalidateQueries({ queryKey: ["rotas-entrega"] });
+            queryClient.invalidateQueries({ queryKey: ["pedidos-pdf"] });
+            if (data?.success) {
+              if (Array.isArray(data.falhas) && data.falhas.length > 0) {
+                toast.warning(data.message, { duration: 10000 });
+              } else if (!data.ja_disponiveis && data.message) {
+                toast.success(data.message, { duration: 5000 });
+              }
+            } else {
+              toast.error(data?.message || "Falha ao solicitar PDFs ao Odoo.", { duration: 9000 });
+            }
+          })
+          .catch((erro) =>
+            toast.error("Não foi possível solicitar os PDFs: " + (erro?.message || ""), {
+              duration: 9000,
+            })
+          );
+      }
 
       onClose();
     } catch (e) {
@@ -326,29 +342,10 @@ export default function NovaCargaDialog({ open, onClose, filialAtiva }) {
                   </div>
 
                   <div className="flex items-center gap-2 flex-wrap">
-                    {statusPdfsOdoo === "solicitando" && (
-                      <Badge variant="outline" className="text-xs py-1 px-2.5 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800 animate-pulse flex items-center gap-1.5 font-semibold">
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
-                        Puxando PDFs do Odoo ({qtdPdfsOdoo})...
-                      </Badge>
-                    )}
-                    {statusPdfsOdoo === "sucesso" && (
-                      <Badge variant="outline" className="text-xs py-1 px-2.5 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5 font-semibold">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                        PDFs Solicitados ao Odoo
-                      </Badge>
-                    )}
-                    {statusPdfsOdoo === "erro" && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="h-7 text-xs gap-1 border-amber-300 text-amber-700 hover:bg-amber-50"
-                        onClick={() => dispararSolicitacaoPdfsOdoo(parsed.itens, parsed.titulo)}
-                      >
-                        <RefreshCw className="w-3 h-3 text-amber-600" /> Tentar Puxar PDFs Novamente
-                      </Button>
-                    )}
+                    <Badge variant="outline" className="text-xs py-1 px-2.5 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800 flex items-center gap-1.5 font-semibold">
+                      <FileText className="w-3.5 h-3.5 text-blue-600" />
+                      PDFs serão solicitados ao salvar
+                    </Badge>
                     <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-3 py-1 shadow-xs">
                       {totalPedidos} {totalPedidos === 1 ? "Pedido Identificado" : "Pedidos Identificados"}
                     </Badge>
@@ -416,109 +413,130 @@ export default function NovaCargaDialog({ open, onClose, filialAtiva }) {
                 </div>
               </div>
 
-              {/* Tabela Ampla e Confortável de Pedidos */}
+              {/* Tabela Ampla e Confortável de Pedidos (com edição de números antes de salvar) */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground px-1">
-                  <span>Itens e Pedidos Identificados na Rota ({totalPedidos}):</span>
-                  <span className="text-[11px] font-normal text-muted-foreground">Rolagem vertical disponível</span>
+                <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground px-1 flex-wrap gap-2">
+                  <span>Confira e corrija os números dos pedidos abaixo antes de salvar ({totalPedidos}):</span>
+                  <span className="text-[11px] font-normal text-muted-foreground">Os PDFs serão buscados no Odoo logo após distribuir a carga</span>
                 </div>
 
                 <div className="rounded-xl border border-border overflow-hidden bg-background shadow-xs max-h-[380px] lg:max-h-[440px] overflow-y-auto overflow-x-auto">
-                  <table className="w-full text-xs min-w-[850px] border-collapse">
+                  <table className="w-full text-xs min-w-[900px] border-collapse">
                     <thead className="bg-slate-100 dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 sticky top-0 z-10 border-b border-border shadow-xs">
                       <tr>
                         <th className="text-center p-2.5 font-bold w-12">#</th>
-                        <th className="text-left p-2.5 font-bold w-36">Pedido (Odoo)</th>
+                        <th className="text-left p-2.5 font-bold w-48">Pedido / Nº Odoo (editável)</th>
                         <th className="text-left p-2.5 font-bold min-w-[200px]">Cliente / Vendedor</th>
                         <th className="text-left p-2.5 font-bold w-36">Barracão</th>
-                        <th className="text-left p-2.5 font-bold min-w-[240px]">Observações da Rota</th>
+                        <th className="text-left p-2.5 font-bold min-w-[220px]">Observações da Rota</th>
                         <th className="text-left p-2.5 font-bold w-32">Bairro</th>
                         <th className="text-right p-2.5 font-bold w-28">Valor</th>
-                        <th className="text-center p-2.5 font-bold w-28 pr-4">PDF (Odoo)</th>
+                        <th className="text-center p-2.5 font-bold w-32 pr-4">Código PDF Odoo</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {parsed.itens?.map((it, idx) => (
-                        <tr
-                          key={idx}
-                          className="hover:bg-slate-50/80 dark:hover:bg-slate-900/50 transition-colors"
-                        >
-                          <td className="p-2.5 text-center font-bold text-muted-foreground">
-                            <span className="inline-block w-6 h-6 leading-6 text-center rounded-full bg-slate-100 dark:bg-slate-800 text-[11px]">
-                              {it.ordem || idx + 1}
-                            </span>
-                          </td>
-                          <td className="p-2.5">
-                            <Badge className="text-xs bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950 dark:text-blue-300 font-mono font-bold px-2.5 py-1">
-                              #{it.numero_pedido}
-                            </Badge>
-                          </td>
-                          <td className="p-2.5">
-                            <div className="font-semibold text-foreground text-xs leading-snug">
-                              {it.cliente}
-                            </div>
-                            {(it.vendedor || it.pagamento) && (
-                              <div className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-1.5 flex-wrap">
-                                {it.vendedor && <span>Vend: <strong className="font-medium text-slate-600 dark:text-slate-300">{it.vendedor}</strong></span>}
-                                {it.vendedor && it.pagamento && <span>•</span>}
-                                {it.pagamento && <span>Pg: <strong className="font-medium text-slate-600 dark:text-slate-300">{it.pagamento}</strong></span>}
+                      {parsed.itens?.map((it, idx) => {
+                        const canonico = numeroOdooRota(it);
+                        const temOdooDistinto =
+                          Boolean(it._temOdooDistinto) ||
+                          (Boolean(it.numero_odoo) &&
+                            String(it.numero_odoo).trim() !== String(it.numero_pedido || "").trim());
+                        return (
+                          <tr
+                            key={idx}
+                            className="hover:bg-slate-50/80 dark:hover:bg-slate-900/50 transition-colors"
+                          >
+                            <td className="p-2.5 text-center font-bold text-muted-foreground">
+                              <span className="inline-block w-6 h-6 leading-6 text-center rounded-full bg-slate-100 dark:bg-slate-800 text-[11px]">
+                                {it.ordem || idx + 1}
+                              </span>
+                            </td>
+                            <td className="p-2.5 space-y-1">
+                              <input
+                                type="text"
+                                value={it.numero_pedido || ""}
+                                onChange={(e) => handleEditarNumeroItem(idx, "numero_pedido", e.target.value)}
+                                placeholder="Nº Pedido"
+                                aria-label={`Número do pedido linha ${idx + 1}`}
+                                className="h-7 w-full px-2 rounded-md border border-blue-300 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-800 dark:text-blue-200 font-mono font-bold text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+                              />
+                              {temOdooDistinto && (
+                                <div className="flex items-center gap-1">
+                                  <span className="text-[10px] font-semibold text-muted-foreground shrink-0">Odoo:</span>
+                                  <input
+                                    type="text"
+                                    value={it.numero_odoo || ""}
+                                    onChange={(e) => handleEditarNumeroItem(idx, "numero_odoo", e.target.value)}
+                                    placeholder="Nº Odoo"
+                                    aria-label={`Número Odoo linha ${idx + 1}`}
+                                    className="h-6 w-full px-1.5 rounded border border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/30 text-indigo-800 dark:text-indigo-200 font-mono font-semibold text-[11px] focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                  />
+                                </div>
+                              )}
+                            </td>
+                            <td className="p-2.5">
+                              <div className="font-semibold text-foreground text-xs leading-snug">
+                                {it.cliente}
                               </div>
-                            )}
-                          </td>
-                          <td className="p-2.5">
-                            <span
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold border shadow-2xs ${
-                                it.barracao_sugerido === "telhas"
-                                  ? "bg-blue-100 text-blue-900 border-blue-300 dark:bg-blue-950 dark:text-blue-200"
-                                  : it.barracao_sugerido === "corte_dobra"
-                                  ? "bg-orange-100 text-orange-900 border-orange-300 dark:bg-orange-950 dark:text-orange-200"
-                                  : it.barracao_sugerido === "ambos"
-                                  ? "bg-purple-100 text-purple-900 border-purple-300 dark:bg-purple-950 dark:text-purple-200"
-                                  : "bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300"
-                              }`}
-                            >
-                              {it.barracao_sugerido === "telhas" && "🏠 Telhas"}
-                              {it.barracao_sugerido === "corte_dobra" && "🏗️ Corte & Dobra"}
-                              {it.barracao_sugerido === "ambos" && "📦 Ambos"}
-                              {(!it.barracao_sugerido || it.barracao_sugerido === "aguardando") && "⏳ Aguardando"}
-                            </span>
-                          </td>
-                          <td className="p-2.5">
-                            {it.observacao ? (
-                              <div className="inline-flex items-start gap-1.5 font-semibold text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded-md p-1.5 text-[11px] leading-tight">
-                                <span className="flex-none">📌</span>
-                                <span>{it.observacao}</span>
-                              </div>
-                            ) : (
-                              <span className="text-muted-foreground text-xs">—</span>
-                            )}
-                          </td>
-                          <td className="p-2.5 text-foreground text-xs">
-                            <span className="flex items-center gap-1 text-slate-700 dark:text-slate-300">
-                              <MapPin className="w-3 h-3 text-muted-foreground flex-none" />
-                              {it.bairro || "—"}
-                            </span>
-                          </td>
-                          <td className="p-2.5 text-right font-bold text-foreground text-xs tabular-nums">
-                            {it.valor || "—"}
-                          </td>
-                          <td className="p-2.5 text-center pr-4 whitespace-nowrap">
-                            {statusPdfsOdoo === "solicitando" ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 animate-pulse">
-                                <Loader2 className="w-3 h-3 animate-spin" /> Solicitando...
+                              {(it.vendedor || it.pagamento) && (
+                                <div className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-1.5 flex-wrap">
+                                  {it.vendedor && <span>Vend: <strong className="font-medium text-slate-600 dark:text-slate-300">{it.vendedor}</strong></span>}
+                                  {it.vendedor && it.pagamento && <span>•</span>}
+                                  {it.pagamento && <span>Pg: <strong className="font-medium text-slate-600 dark:text-slate-300">{it.pagamento}</strong></span>}
+                                </div>
+                              )}
+                            </td>
+                            <td className="p-2.5">
+                              <span
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold border shadow-2xs ${
+                                  it.barracao_sugerido === "telhas"
+                                    ? "bg-blue-100 text-blue-900 border-blue-300 dark:bg-blue-950 dark:text-blue-200"
+                                    : it.barracao_sugerido === "corte_dobra"
+                                    ? "bg-orange-100 text-orange-900 border-orange-300 dark:bg-orange-950 dark:text-orange-200"
+                                    : it.barracao_sugerido === "ambos"
+                                    ? "bg-purple-100 text-purple-900 border-purple-300 dark:bg-purple-950 dark:text-purple-200"
+                                    : "bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300"
+                                }`}
+                              >
+                                {it.barracao_sugerido === "telhas" && "🏠 Telhas"}
+                                {it.barracao_sugerido === "corte_dobra" && "🏗️ Corte & Dobra"}
+                                {it.barracao_sugerido === "ambos" && "📦 Ambos"}
+                                {(!it.barracao_sugerido || it.barracao_sugerido === "aguardando") && "⏳ Aguardando"}
                               </span>
-                            ) : statusPdfsOdoo === "sucesso" ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 shadow-2xs">
-                                <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Solicitado
+                            </td>
+                            <td className="p-2.5">
+                              {it.observacao ? (
+                                <div className="inline-flex items-start gap-1.5 font-semibold text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded-md p-1.5 text-[11px] leading-tight">
+                                  <span className="flex-none">📌</span>
+                                  <span>{it.observacao}</span>
+                                </div>
+                              ) : (
+                                <span className="text-muted-foreground text-xs">—</span>
+                              )}
+                            </td>
+                            <td className="p-2.5 text-foreground text-xs">
+                              <span className="flex items-center gap-1 text-slate-700 dark:text-slate-300">
+                                <MapPin className="w-3 h-3 text-muted-foreground flex-none" />
+                                {it.bairro || "—"}
                               </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                                <Clock className="w-3 h-3 text-amber-600" /> Aguardando
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
+                            </td>
+                            <td className="p-2.5 text-right font-bold text-foreground text-xs tabular-nums">
+                              {it.valor || "—"}
+                            </td>
+                            <td className="p-2.5 text-center pr-4 whitespace-nowrap">
+                              {canonico ? (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-emerald-700 bg-emerald-50 dark:bg-emerald-950/50 dark:text-emerald-300 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800 shadow-2xs">
+                                  {canonico}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-800">
+                                  Sem nº válido
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -614,14 +632,22 @@ export default function NovaCargaDialog({ open, onClose, filialAtiva }) {
         accept="image/*"
         capture="environment"
         className="hidden"
-        onChange={(e) => handleRotaFile(e.target.files?.[0])}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) handleRotaFile(f);
+        }}
       />
       <input
         ref={fileRotaRef}
         type="file"
         accept="image/*"
         className="hidden"
-        onChange={(e) => handleRotaFile(e.target.files?.[0])}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) handleRotaFile(f);
+        }}
       />
       <ImageViewer
         url={viewerUrl}

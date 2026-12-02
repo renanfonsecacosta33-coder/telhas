@@ -1,50 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
+import { chavePedidoPdf } from "@/lib/pedidoPdfHelper";
 
 /**
- * Normaliza qualquer formato de número de pedido:
- * "#299065", "299065", "S00299065", " 299065-01 " -> "299065"
+ * Normaliza qualquer formato válido de número de pedido para chave numérica canônica:
+ * "#299065", "299065", "S00299065", "SO05129", "S5129", " 299065-01 " -> "299065" / "5129"
+ * Rejeita explicitamente "NT" e códigos de OF como "WH/MO/080" -> "".
  */
 export function limparNumeroPedido(num) {
-  if (!num) return "";
-  const raw = String(num).trim().toUpperCase();
-  // Se contiver sufixo como -01, /1, .1, extrai os dígitos principais
-  const semSufixo = raw.replace(/[-/.][0-9]{1,3}$/, "");
-  const digits = semSufixo.replace(/\D/g, "");
-  if (digits) {
-    const semZeros = digits.replace(/^0+/, "");
-    return semZeros || digits;
-  }
-  const digitsAll = raw.replace(/\D/g, "");
-  if (digitsAll) {
-    const semZeros = digitsAll.replace(/^0+/, "");
-    return semZeros || digitsAll;
-  }
-  return raw.replace(/^#/, "").trim();
+  return chavePedidoPdf(num);
 }
 
 /**
- * Retorna todas as chaves possíveis para indexação e busca:
- * ex: "298249-01" -> ["298249", "29824901"]
+ * Retorna a lista estrita de chaves para indexação e busca por número de pedido.
  */
 export function extrairChavesPedido(num) {
-  if (!num) return [];
-  const raw = String(num).trim().toUpperCase();
-  const chaves = new Set();
-
   const c1 = limparNumeroPedido(num);
-  if (c1) chaves.add(c1);
-
-  const digitsAll = raw.replace(/\D/g, "");
-  if (digitsAll) {
-    const semZeros = digitsAll.replace(/^0+/, "");
-    chaves.add(semZeros || digitsAll);
-  }
-
-  const rawClean = raw.replace(/^#/, "").trim();
-  if (rawClean) chaves.add(rawClean);
-
-  return Array.from(chaves);
+  return c1 ? [c1] : [];
 }
 
 /**
@@ -179,20 +151,12 @@ export function processarMapaBarracoes({
     }
   });
 
-  // 4. Cruza com PedidoOdoo para pedidos ainda não puxados para a fábrica ou enriquecimento
+  // 4. Cruza com PedidoOdoo SOMENTE pela chave canônica de numero_pedido
+  // (nunca indexar por odoo_id, of_odoo_id ou of_nome, que colidem com números de outros pedidos)
   pedidosOdoo.forEach((p) => {
-    const chavesPossiveis = new Set();
     const cPed = limparNumeroPedido(p.numero_pedido);
-    if (cPed) chavesPossiveis.add(cPed);
-    const cOdoo = limparNumeroPedido(p.odoo_id);
-    if (cOdoo) chavesPossiveis.add(cOdoo);
-    const cOf = limparNumeroPedido(p.of_odoo_id);
-    if (cOf) chavesPossiveis.add(cOf);
-    const cOfNome = limparNumeroPedido(p.of_nome);
-    if (cOfNome) chavesPossiveis.add(cOfNome);
-
-    if (chavesPossiveis.size === 0) return;
-    const chavePrincipal = cPed || cOdoo || cOf || Array.from(chavesPossiveis)[0];
+    if (!cPed) return;
+    const chavePrincipal = cPed;
 
     let temTelhaOdoo = (p.itens_telha_count || 0) > 0;
     let temCdOdoo = (p.itens_cd_count || 0) > 0;
@@ -215,20 +179,14 @@ export function processarMapaBarracoes({
     }
 
     const anexos = [p.anexo_1_url, p.anexo_2_url, p.anexo_3_url, p.anexo_4_url, p.anexo_5_url].filter(Boolean);
-    const numOdooFinal = p.odoo_id || p.of_odoo_id || (p.numero_pedido && /^\d+$/.test(p.numero_pedido) ? p.numero_pedido : "");
+    const numOdooFinal = p.numero_pedido || "";
 
-    let itemExistente = null;
-    for (const k of chavesPossiveis) {
-      if (mapa[k]) {
-        itemExistente = mapa[k];
-        break;
-      }
-    }
+    const itemExistente = mapa[chavePrincipal] || null;
 
     if (!itemExistente) {
-      const novoItem = {
+      mapa[chavePrincipal] = {
         chave: chavePrincipal,
-        numero_original: p.numero_pedido || p.of_nome || p.odoo_id,
+        numero_original: p.numero_pedido || "",
         numero_odoo: numOdooFinal,
         cliente: p.cliente || p.cliente_nome || "",
         vendedor: p.vendedor_nome || p.vendedor || "",
@@ -243,8 +201,8 @@ export function processarMapaBarracoes({
         foto_pedido_url: p.foto_pedido_url || p.anexo_1_url || "",
         anexos,
         pedidoOdoo: p,
+        matchExatoNumero: true,
       };
-      chavesPossiveis.forEach(k => { mapa[k] = novoItem; });
     } else {
       if (temTelhaOdoo) itemExistente.temTelhas = true;
       if (temCdOdoo) itemExistente.temCD = true;
@@ -265,10 +223,15 @@ export function processarMapaBarracoes({
       }
       if (!itemExistente.pedidoOdoo) {
         itemExistente.pedidoOdoo = p;
+      } else if (!itemExistente.pedidoOdoo.pdf_pedido_url && p.pdf_pedido_url) {
+        // Mesma venda com múltiplas OFs: preserva referência com pdf_pedido_url preenchido
+        itemExistente.pedidoOdoo = {
+          ...itemExistente.pedidoOdoo,
+          pdf_pedido_url: p.pdf_pedido_url,
+          pdf_pedido_nome: p.pdf_pedido_nome || itemExistente.pedidoOdoo.pdf_pedido_nome,
+        };
       }
-      chavesPossiveis.forEach(k => {
-        if (!mapa[k]) mapa[k] = itemExistente;
-      });
+      itemExistente.matchExatoNumero = true;
     }
   });
 
@@ -376,8 +339,179 @@ export function processarMapaBarracoes({
 }
 
 /**
+ * Busca informações de barracão/produção de um pedido no mapa.
+ * - Match ESTRITO por chave canônica de número de pedido (sem substring bidirecional).
+ * - NUNCA usa fallback por Cliente + Vendedor para retornar pedidoOdoo ou pdf_pedido_url
+ *   de outro pedido (evita trocar PDFs quando o mesmo cliente tem vários pedidos na carga).
+ */
+export function buscarInfoPedidoNoMapa(
+  mapa = {},
+  numPedido,
+  obsTexto = "",
+  tituloRota = "",
+  numOdoo = "",
+  clienteNome = "",
+  vendedorNome = ""
+) {
+  const chavesOdoo =
+    numOdoo && String(numOdoo).trim().toUpperCase() !== "NT"
+      ? extrairChavesPedido(numOdoo)
+      : [];
+  const chavesPed = extrairChavesPedido(numPedido);
+  const chavePrincipal = chavesOdoo[0] || chavesPed[0] || "SEM_NUM";
+  const temNumeroValido = chavesOdoo.length > 0 || chavesPed.length > 0;
+
+  let encontrado = null;
+  let matchExatoNumero = false;
+
+  // 1. Busca ESTRITA por Nº Odoo (quando válido e != 'NT')
+  for (const k of chavesOdoo) {
+    if (mapa[k]) {
+      encontrado = mapa[k];
+      matchExatoNumero = true;
+      break;
+    }
+  }
+
+  // 2. Busca ESTRITA por Nº Pedido convencional
+  if (!encontrado) {
+    for (const k of chavesPed) {
+      if (mapa[k]) {
+        encontrado = mapa[k];
+        matchExatoNumero = true;
+        break;
+      }
+    }
+  }
+
+  // 3. Fallback por Cliente + Vendedor APENAS para inferência de barracão de itens SEM número válido
+  // e NUNCA retornando pedidoOdoo, pdf_pedido_url, anexos ou foto_pedido_url de outro pedido.
+  if (!encontrado && !temNumeroValido && clienteNome) {
+    const cNomeNorm = String(clienteNome)
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^\w\s]/g, "")
+      .trim();
+
+    const vNomeNorm = String(vendedorNome || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^\w\s]/g, "")
+      .trim();
+
+    if (cNomeNorm.length >= 4) {
+      const vistos = new Set();
+      let candidatoBarracao = null;
+      for (const item of Object.values(mapa)) {
+        if (!item || vistos.has(item)) continue;
+        vistos.add(item);
+
+        const iCli = String(item.cliente || "")
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^\w\s]/g, "")
+          .trim();
+
+        if (iCli && (iCli.includes(cNomeNorm) || cNomeNorm.includes(iCli))) {
+          if (vNomeNorm && item.vendedor) {
+            const iVend = String(item.vendedor)
+              .toLowerCase()
+              .normalize("NFD")
+              .replace(/[\u0300-\u036f]/g, "")
+              .trim();
+            if (iVend.includes(vNomeNorm) || vNomeNorm.includes(iVend)) {
+              candidatoBarracao = item;
+              break;
+            }
+          }
+          if (!candidatoBarracao) candidatoBarracao = item;
+        }
+      }
+
+      if (candidatoBarracao) {
+        encontrado = {
+          ...candidatoBarracao,
+          pedidoOdoo: null,
+          anexos: [],
+          foto_pedido_url: "",
+          matchExatoNumero: false,
+        };
+      }
+    }
+  }
+
+  if (encontrado && (encontrado.temTelhas || encontrado.temCD)) {
+    return matchExatoNumero ? { ...encontrado, matchExatoNumero: true } : encontrado;
+  }
+
+  // Inferência por observação se não encontrado no mapa ainda
+  const textoAnalise = ((obsTexto || "") + " " + (tituloRota || "")).toLowerCase();
+  const temCDObs = /(corte|dobra|chaparia|chapa|slitter|perfil|barra|tubo|cantoneira)/i.test(textoAnalise);
+  const temTelhasObs = /(telha|sandu[ií]|eps|isopor|manta|cumeeir|ondulad|coloni|bandej|bobinin|bobina|fita|desbobin|calha|rufo|pingadeir|perfiladeir)/i.test(textoAnalise);
+
+  let barracao = "aguardando";
+  let barracaoLabel = "Aguardando Entrada";
+  let barracaoIcon = "⏳";
+  let barracaoBadgeClass = "bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300";
+  let statusGeralLabel = "⏳ Aguardando Entrada";
+
+  if (temCDObs && temTelhasObs) {
+    barracao = "ambos";
+    barracaoLabel = "Ambos os Barracões";
+    barracaoIcon = "📦";
+    barracaoBadgeClass = "bg-purple-100 text-purple-800 border-purple-300 dark:bg-purple-950 dark:text-purple-300";
+    statusGeralLabel = "⏳ Aguardando Entrada (Ambos)";
+  } else if (temCDObs) {
+    barracao = "corte_dobra";
+    barracaoLabel = "Corte & Dobra";
+    barracaoIcon = "🏗️";
+    barracaoBadgeClass = "bg-orange-100 text-orange-800 border-orange-300 dark:bg-orange-950 dark:text-orange-300";
+    statusGeralLabel = "⏳ Aguardando Entrada (C&D)";
+  } else if (temTelhasObs) {
+    barracao = "telhas";
+    barracaoLabel = "Telhas";
+    barracaoIcon = "🏠";
+    barracaoBadgeClass = "bg-blue-100 text-blue-800 border-blue-300 dark:bg-blue-950 dark:text-blue-300";
+    statusGeralLabel = "⏳ Aguardando Entrada (Telhas)";
+  }
+
+  if (encontrado) {
+    return {
+      ...encontrado,
+      matchExatoNumero,
+      barracao: encontrado.barracao !== "aguardando" ? encontrado.barracao : barracao,
+      barracaoLabel: encontrado.barracao !== "aguardando" ? encontrado.barracaoLabel : barracaoLabel,
+      barracaoIcon: encontrado.barracao !== "aguardando" ? encontrado.barracaoIcon : barracaoIcon,
+      barracaoBadgeClass: encontrado.barracao !== "aguardando" ? encontrado.barracaoBadgeClass : barracaoBadgeClass,
+    };
+  }
+
+  return {
+    chave: chavePrincipal,
+    numero_original: numPedido || numOdoo || "",
+    numero_odoo: numOdoo || "",
+    temTelhas: temTelhasObs,
+    temCD: temCDObs,
+    barracao,
+    barracaoLabel,
+    barracaoIcon,
+    barracaoBadgeClass,
+    statusGeral: "aguardando",
+    statusGeralLabel,
+    statusGeralBadge: "bg-slate-100 text-slate-700 border-slate-300",
+    maquinasTelhas: [],
+    maquinasCD: [],
+    pedidoOdoo: null,
+    matchExatoNumero: false,
+  };
+}
+
+/**
  * Hook em tempo real para investigar os pedidos da rota nos 2 barracões.
- * Atualiza automaticamente a cada 10s: se um pedido for cadastrado depois da rota,
+ * Atualiza automaticamente a cada 45s: se um pedido for cadastrado depois da rota,
  * ele é detectado dinamicamente!
  */
 export function useInvestigacaoBarracoes(filialAtiva) {
@@ -409,162 +543,8 @@ export function useInvestigacaoBarracoes(filialAtiva) {
 
   const mapa = query.data || {};
 
-  const getInfoPedido = (numPedido, obsTexto = "", tituloRota = "", numOdoo = "", clienteNome = "", vendedorNome = "") => {
-    const chaves = extrairChavesPedido(numPedido);
-    const chavePrincipal = chaves[0] || (numOdoo ? limparNumeroPedido(numOdoo) : "") || "SEM_NUM";
-    let encontrado = null;
-
-    // 1. Busca prioritária por Nº Odoo se presente e diferente de 'NT'
-    if (numOdoo && String(numOdoo).trim().toUpperCase() !== "NT") {
-      const chavesOdoo = extrairChavesPedido(numOdoo);
-      for (const k of chavesOdoo) {
-        if (mapa[k]) {
-          encontrado = mapa[k];
-          break;
-        }
-      }
-      if (!encontrado) {
-        const digOdoo = (chavesOdoo[0] || "").replace(/\D/g, "");
-        if (digOdoo) {
-          for (const [k, v] of Object.entries(mapa)) {
-            if (k === digOdoo || k.includes(digOdoo) || digOdoo.includes(k)) {
-              encontrado = v;
-              break;
-            }
-          }
-        }
-      }
-    }
-
-    // 2. Busca por Nº Pedido convencional
-    if (!encontrado) {
-      for (const k of chaves) {
-        if (mapa[k]) {
-          encontrado = mapa[k];
-          break;
-        }
-      }
-
-      if (!encontrado) {
-        const digits = (chaves[0] || "").replace(/\D/g, "");
-        if (digits) {
-          for (const [k, v] of Object.entries(mapa)) {
-            if (k.includes(digits) || digits.includes(k)) {
-              encontrado = v;
-              break;
-            }
-          }
-        }
-      }
-    }
-
-    // 3. Fallback inteligente usando Nome do Cliente e Vendedor (para itens sem número Odoo ou 'NT')
-    if (!encontrado && clienteNome) {
-      const cNomeNorm = String(clienteNome)
-        .toLowerCase()
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .replace(/[^\w\s]/g, "")
-        .trim();
-
-      const vNomeNorm = String(vendedorNome || "")
-        .toLowerCase()
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .replace(/[^\w\s]/g, "")
-        .trim();
-
-      if (cNomeNorm.length >= 4) {
-        // Varre itens únicos do mapa
-        const vistos = new Set();
-        for (const item of Object.values(mapa)) {
-          if (!item || vistos.has(item)) continue;
-          vistos.add(item);
-
-          const iCli = String(item.cliente || "")
-            .toLowerCase()
-            .normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, "")
-            .replace(/[^\w\s]/g, "")
-            .trim();
-
-          if (iCli && (iCli.includes(cNomeNorm) || cNomeNorm.includes(iCli))) {
-            // Se tiver vendedor para validar, dá preferência
-            if (vNomeNorm && item.vendedor) {
-              const iVend = String(item.vendedor).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-              if (iVend.includes(vNomeNorm) || vNomeNorm.includes(iVend)) {
-                encontrado = item;
-                break;
-              }
-            }
-            if (!encontrado) encontrado = item;
-          }
-        }
-      }
-    }
-
-    if (encontrado && (encontrado.temTelhas || encontrado.temCD)) {
-      return encontrado;
-    }
-
-    // Inferência por observação se não encontrado no mapa ainda
-    const textoAnalise = ((obsTexto || "") + " " + (tituloRota || "")).toLowerCase();
-    const temCDObs = /(corte|dobra|chaparia|chapa|slitter|perfil|barra|tubo|cantoneira)/i.test(textoAnalise);
-    const temTelhasObs = /(telha|sandu[ií]|eps|isopor|manta|cumeeir|ondulad|coloni|bandej|bobinin|bobina|fita|desbobin|calha|rufo|pingadeir|perfiladeir)/i.test(textoAnalise);
-
-    let barracao = "aguardando";
-    let barracaoLabel = "Aguardando Entrada";
-    let barracaoIcon = "⏳";
-    let barracaoBadgeClass = "bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300";
-    let statusGeralLabel = "⏳ Aguardando Entrada";
-
-    if (temCDObs && temTelhasObs) {
-      barracao = "ambos";
-      barracaoLabel = "Ambos os Barracões";
-      barracaoIcon = "📦";
-      barracaoBadgeClass = "bg-purple-100 text-purple-800 border-purple-300 dark:bg-purple-950 dark:text-purple-300";
-      statusGeralLabel = "⏳ Aguardando Entrada (Ambos)";
-    } else if (temCDObs) {
-      barracao = "corte_dobra";
-      barracaoLabel = "Corte & Dobra";
-      barracaoIcon = "🏗️";
-      barracaoBadgeClass = "bg-orange-100 text-orange-800 border-orange-300 dark:bg-orange-950 dark:text-orange-300";
-      statusGeralLabel = "⏳ Aguardando Entrada (C&D)";
-    } else if (temTelhasObs) {
-      barracao = "telhas";
-      barracaoLabel = "Telhas";
-      barracaoIcon = "🏠";
-      barracaoBadgeClass = "bg-blue-100 text-blue-800 border-blue-300 dark:bg-blue-950 dark:text-blue-300";
-      statusGeralLabel = "⏳ Aguardando Entrada (Telhas)";
-    }
-
-    if (encontrado) {
-      return {
-        ...encontrado,
-        barracao: encontrado.barracao !== "aguardando" ? encontrado.barracao : barracao,
-        barracaoLabel: encontrado.barracao !== "aguardando" ? encontrado.barracaoLabel : barracaoLabel,
-        barracaoIcon: encontrado.barracao !== "aguardando" ? encontrado.barracaoIcon : barracaoIcon,
-        barracaoBadgeClass: encontrado.barracao !== "aguardando" ? encontrado.barracaoBadgeClass : barracaoBadgeClass,
-      };
-    }
-
-    return {
-      chave: chavePrincipal,
-      numero_original: numPedido || numOdoo || "",
-      numero_odoo: numOdoo || "",
-      temTelhas: temTelhasObs,
-      temCD: temCDObs,
-      barracao,
-      barracaoLabel,
-      barracaoIcon,
-      barracaoBadgeClass,
-      statusGeral: "aguardando",
-      statusGeralLabel,
-      statusGeralBadge: "bg-slate-100 text-slate-700 border-slate-300",
-      maquinasTelhas: [],
-      maquinasCD: [],
-    };
-  };
+  const getInfoPedido = (numPedido, obsTexto = "", tituloRota = "", numOdoo = "", clienteNome = "", vendedorNome = "") =>
+    buscarInfoPedidoNoMapa(mapa, numPedido, obsTexto, tituloRota, numOdoo, clienteNome, vendedorNome);
 
   return {
     mapa,

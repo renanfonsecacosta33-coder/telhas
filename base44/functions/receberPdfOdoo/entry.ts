@@ -1,23 +1,30 @@
-import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { createClientFromRequest } from 'npm:@base44/sdk@0.8.64';
+import {
+  associarPdfRotas,
+  chavePedidoPdf,
+  ehAssinaturaPdf,
+  ehNomeArquivoConsistenteComPedido,
+  normalizarPedidoPdf,
+  variantesNumeroPedido,
+} from '../../shared/logisticaPdfCore.ts';
 
 /**
- * Endpoint HTTP do Base44 para receber PDFs de pedidos enviados pelo Odoo ERP
+ * Endpoint HTTP do Base44 para receber PDFs de pedidos enviados pelo Odoo ERP.
  *
- * Configuração:
- * - Método: POST
- * - Content-Type: multipart/form-data
- * - Campos esperados no multipart:
- *   - request_id (opcional/string): identificador da solicitação (ex: "LOG-2026-0001")
- *   - pedido (obrigatório/string): número do pedido (ex: "S07671" ou "07671")
- *   - arquivo (obrigatório/file): arquivo binário do PDF (filename: "S07671.pdf")
+ * - Método: POST (multipart/form-data)
+ * - Campos:
+ *   - request_id (opcional): identificador da solicitação
+ *   - pedido (obrigatório): número do pedido (ex: "S07671", "SO07671", "07671")
+ *   - arquivo (obrigatório): binário PDF válido (%PDF- e tamanho > 0)
  *
- * Autenticação:
- * - Se a variável de ambiente LOGISTICA_PDF_TOKEN estiver configurada no Base44,
- *   valida se o cabeçalho Authorization (Bearer <TOKEN>), x-api-key (<TOKEN>)
- *   ou o parâmetro de query string (?token=<TOKEN>) corresponde.
+ * Persistência:
+ * 1. Valida integridade (%PDF- e tamanho > 0 e <= 25 MB)
+ * 2. Faz upload definitivo no storage do Base44
+ * 3. Grava fonte única de verdade em PedidoPdf (upsert por numero_pedido canônico)
+ * 4. Atualiza rotas em RotaEntrega com match estrito e CAS (updateMany com retry)
+ * 5. Atualiza PedidoOdoo somente por match estrito de numero_pedido (sem odoo_id)
  */
-export default async function(req: Request): Promise<Response> {
-  // 1. Valida método HTTP
+export default async function (req: Request): Promise<Response> {
   if (req.method !== 'POST') {
     return Response.json(
       { success: false, message: 'Método não permitido. Utilize POST.' },
@@ -28,8 +35,13 @@ export default async function(req: Request): Promise<Response> {
   try {
     const base44 = createClientFromRequest(req);
 
-    // 2. Autenticação (Header Bearer, x-api-key, query param ?token=... ou campo no form-data)
-    const tokenEsperado = Deno.env.get('LOGISTICA_PDF_TOKEN') || Deno.env.get('ODOO_INTEGRATION_TOKEN') || 'AJL_ok32kf46ncwo15_PDF';
+    // 1. Autenticação (Header x-api-key, Bearer, query ?token=)
+    const tokenEsperado = (
+      Deno.env.get('LOGISTICA_PDF_TOKEN') ||
+      Deno.env.get('ODOO_INTEGRATION_TOKEN') ||
+      'AJL_ok32kf46ncwo15_PDF'
+    ).trim();
+
     if (tokenEsperado) {
       const authHeader = req.headers.get('Authorization') || '';
       const apiKeyHeader = req.headers.get('x-api-key') || '';
@@ -39,31 +51,30 @@ export default async function(req: Request): Promise<Response> {
       const bearerMatch = authHeader.replace(/^Bearer\s+/i, '').trim();
       const tokenRecebido = apiKeyHeader.trim() || bearerMatch || queryToken.trim();
 
-      // Se foi enviado via header ou query param e não confere:
-      if (tokenRecebido && tokenRecebido !== tokenEsperado.trim()) {
+      if (tokenRecebido && tokenRecebido !== tokenEsperado) {
         return Response.json(
           {
             success: false,
-            message: 'Autenticação inválida. Forneça o token correto via Bearer, x-api-key ou ?token=.'
+            message: 'Autenticação inválida. Forneça o token correto via Bearer, x-api-key ou ?token=.',
           },
           { status: 401 }
         );
       }
     }
 
-    // 3. Validação do Content-Type multipart/form-data
+    // 2. Validação do Content-Type multipart/form-data
     const contentType = req.headers.get('content-type') || '';
     if (!contentType.includes('multipart/form-data')) {
       return Response.json(
         {
           success: false,
-          message: 'Content-Type inválido. A requisição deve ser multipart/form-data com o boundary.'
+          message: 'Content-Type inválido. A requisição deve ser multipart/form-data com boundary.',
         },
         { status: 400 }
       );
     }
 
-    // 4. Extração dos campos multipart
+    // 3. Extração dos campos multipart
     const formData = await req.formData().catch(() => null);
     if (!formData) {
       return Response.json(
@@ -72,11 +83,18 @@ export default async function(req: Request): Promise<Response> {
       );
     }
 
+    const tokenForm = formData.get('token')?.toString()?.trim() || '';
+    if (tokenEsperado && tokenForm && tokenForm !== tokenEsperado) {
+      return Response.json(
+        { success: false, message: 'Token inválido no formulário.' },
+        { status: 401 }
+      );
+    }
+
     const requestId = formData.get('request_id')?.toString()?.trim() || '';
     const pedidoRaw = formData.get('pedido')?.toString()?.trim() || '';
     const arquivo = formData.get('arquivo');
 
-    // Valida campo pedido
     if (!pedidoRaw) {
       return Response.json(
         { success: false, message: "Campo 'pedido' é obrigatório no form-data." },
@@ -84,49 +102,101 @@ export default async function(req: Request): Promise<Response> {
       );
     }
 
-    // Valida campo arquivo
+    const pedidoCanonico = normalizarPedidoPdf(pedidoRaw);
+    const chave = chavePedidoPdf(pedidoRaw);
+    if (!pedidoCanonico || !chave) {
+      return Response.json(
+        {
+          success: false,
+          pedido: pedidoRaw,
+          message: `Número de pedido inválido para associação de PDF: '${pedidoRaw}'.`,
+        },
+        { status: 400 }
+      );
+    }
+
     if (!arquivo || typeof (arquivo as any).arrayBuffer !== 'function') {
       return Response.json(
-        { success: false, pedido: pedidoRaw, message: "Campo 'arquivo' com o conteúdo do PDF é obrigatório." },
+        {
+          success: false,
+          pedido: pedidoCanonico,
+          message: "Campo 'arquivo' com o conteúdo do PDF é obrigatório.",
+        },
         { status: 400 }
       );
     }
 
     const file = arquivo as File;
-
-    // 5. Limite de tamanho (25 MB)
     const MAX_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB
+
     if (file.size > MAX_SIZE_BYTES) {
       return Response.json(
         {
           success: false,
-          pedido: pedidoRaw,
-          message: `O arquivo enviado excede o limite máximo permitido de 25 MB (Tamanho recebido: ${(file.size / 1024 / 1024).toFixed(2)} MB).`
+          pedido: pedidoCanonico,
+          message: `O arquivo enviado excede o limite máximo permitido de 25 MB (recebido: ${(file.size / 1024 / 1024).toFixed(2)} MB).`,
         },
         { status: 413 }
       );
     }
 
-    // 6. Validação do formato PDF (nome, mime e assinatura %PDF)
-    const nomeOriginal = file.name || `${pedidoRaw}.pdf`;
-    const mimeValido = file.type === 'application/pdf' || nomeOriginal.toLowerCase().endsWith('.pdf');
-    if (!mimeValido) {
+    // 4. Validação real do conteúdo binário: tamanho > 0 e assinatura %PDF-
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.length === 0) {
       return Response.json(
         {
           success: false,
-          pedido: pedidoRaw,
-          message: 'O arquivo enviado não é um PDF válido (esperado application/pdf).'
+          pedido: pedidoCanonico,
+          message: 'O arquivo PDF enviado está vazio (0 bytes).',
+        },
+        { status: 400 }
+      );
+    }
+    if (bytes.length > MAX_SIZE_BYTES) {
+      return Response.json(
+        {
+          success: false,
+          pedido: pedidoCanonico,
+          message: 'O arquivo enviado excede o limite máximo permitido de 25 MB.',
+        },
+        { status: 413 }
+      );
+    }
+    if (!ehAssinaturaPdf(bytes)) {
+      return Response.json(
+        {
+          success: false,
+          pedido: pedidoCanonico,
+          message: 'O arquivo enviado não é um PDF válido (assinatura %PDF- ausente ou corrompida).',
         },
         { status: 400 }
       );
     }
 
-    // 7. Armazenamento definitivo no mecanismo de arquivos do Base44
+    const nomeBruto = (file.name || '').trim();
+    if (nomeBruto && !ehNomeArquivoConsistenteComPedido(nomeBruto, pedidoCanonico)) {
+      return Response.json(
+        {
+          success: false,
+          pedido: pedidoCanonico,
+          arquivo: nomeBruto,
+          message: `Inconsistência detectada: o arquivo '${nomeBruto}' referencia outro pedido diferente de ${pedidoCanonico}.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const nomeOriginal =
+      nomeBruto && nomeBruto.toLowerCase().endsWith('.pdf')
+        ? nomeBruto.replace(/[^a-zA-Z0-9._-]/g, '_')
+        : `${pedidoCanonico}.pdf`;
+
+    // 5. Upload definitivo no Base44
     let fileUrl = '';
     try {
-      const nomeLimpo = nomeOriginal.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const arquivoPdf = new File([bytes], nomeOriginal, { type: 'application/pdf' });
       const uploadRes = await base44.asServiceRole.integrations.Core.UploadFile({
-        file: file as any
+        file: arquivoPdf as any,
       });
       if (!uploadRes?.file_url) {
         throw new Error('UploadFile não retornou a URL do arquivo.');
@@ -137,82 +207,130 @@ export default async function(req: Request): Promise<Response> {
       return Response.json(
         {
           success: false,
-          pedido: pedidoRaw,
-          message: `Erro interno ao armazenar o arquivo PDF: ${uploadErr.message || String(uploadErr)}`
+          pedido: pedidoCanonico,
+          message: `Erro interno ao armazenar o arquivo PDF: ${uploadErr?.message || String(uploadErr)}`,
         },
         { status: 500 }
       );
     }
 
-    // 8. Atualiza rotas de entrega que contenham este pedido (Prioridade Absoluta da Logística)
-    const numLimpo = pedidoRaw.replace(/^[Ss]0*/, '').replace(/\D/g, '');
-    let rotasAtualizadas = 0;
+    // 6. Fonte única de verdade: upsert atômico em PedidoPdf por numero_pedido canônico
+    const payloadPedidoPdf = {
+      numero_pedido: pedidoCanonico,
+      chave_numerica: chave,
+      pdf_url: fileUrl,
+      pdf_nome: nomeOriginal,
+      tamanho_bytes: bytes.length,
+      origem: 'odoo',
+      request_id: requestId || '',
+      atualizado_em: new Date().toISOString(),
+    };
+    let pedidoPdfGravado = false;
     try {
-      const rotas = await base44.asServiceRole.entities.RotaEntrega.filter({}, '-created_date', 80).catch(() => []);
-      for (const r of rotas) {
-        if (!r.itens_json || (!r.itens_json.includes(pedidoRaw) && (!numLimpo || !r.itens_json.includes(numLimpo)))) {
-          continue;
+      await base44.asServiceRole.entities.PedidoPdf.upsert([payloadPedidoPdf], {
+        key: 'numero_pedido',
+      });
+      pedidoPdfGravado = true;
+    } catch (errPdf: any) {
+      console.warn('[receberPdfOdoo] Falha no upsert de PedidoPdf, tentando fallback filter+update/create:', errPdf);
+      try {
+        const existentes = await base44.asServiceRole.entities.PedidoPdf.filter(
+          { numero_pedido: pedidoCanonico },
+          '-updated_date',
+          1
+        );
+        if (Array.isArray(existentes) && existentes.length > 0) {
+          await base44.asServiceRole.entities.PedidoPdf.update(existentes[0].id, payloadPedidoPdf);
+        } else {
+          await base44.asServiceRole.entities.PedidoPdf.create(payloadPedidoPdf);
         }
-        try {
-          const itens = JSON.parse(r.itens_json || '[]');
-          let alterou = false;
-          const itensAtualizados = itens.map((it: any) => {
-            const itLimpo = String(it.numero_pedido || '').replace(/^[Ss]0*/, '').replace(/\D/g, '');
-            const matchExato = String(it.numero_pedido || '').trim().toUpperCase() === pedidoRaw.toUpperCase();
-            const matchDigitos = numLimpo && itLimpo && (itLimpo === numLimpo || itLimpo.endsWith(numLimpo) || numLimpo.endsWith(itLimpo));
-            if (matchExato || matchDigitos) {
-              alterou = true;
-              return { ...it, pdf_url: fileUrl, pdf_nome: nomeOriginal };
-            }
-            return it;
-          });
-
-          if (alterou) {
-            await base44.asServiceRole.entities.RotaEntrega.update(r.id, {
-              itens_json: JSON.stringify(itensAtualizados)
-            });
-            rotasAtualizadas++;
-          }
-        } catch {}
+        pedidoPdfGravado = true;
+      } catch (errFallback: any) {
+        console.error('[receberPdfOdoo] Falha definitiva ao gravar PedidoPdf:', errFallback);
       }
-    } catch (e) {
-      console.warn('[receberPdfOdoo] Falha ao sincronizar rotas:', e);
     }
 
-    // 9. Localização e Associação do Pedido na base da Central PCP / PedidoOdoo
-    const pedidosEncontrados = await base44.asServiceRole.entities.PedidoOdoo.filter({
-      $or: [
-        { numero_pedido: pedidoRaw },
-        { numero_pedido: `S${numLimpo.padStart(5, '0')}` },
-        { numero_pedido: `S${numLimpo}` },
-        { odoo_id: pedidoRaw },
-        ...(numLimpo ? [{ numero_pedido: numLimpo }, { odoo_id: numLimpo }] : [])
-      ]
-    }, '-created_date', 10).catch(() => []);
+    // 7. Sincroniza rotas em RotaEntrega com match estrito, cursor correto e CAS com retry
+    let rotasAtualizadas = 0;
+    let rotasFalhas: string[] = [];
+    try {
+      const resRotas = await associarPdfRotas(
+        base44.asServiceRole.entities.RotaEntrega,
+        pedidoCanonico,
+        fileUrl,
+        nomeOriginal
+      );
+      rotasAtualizadas = resRotas.atualizadas;
+      rotasFalhas = resRotas.falhas;
+      if (rotasFalhas.length > 0) {
+        console.warn(`[receberPdfOdoo] Falhas parciais ao atualizar rotas para ${pedidoCanonico}:`, rotasFalhas);
+      }
+    } catch (e: any) {
+      console.warn('[receberPdfOdoo] Falha ao sincronizar rotas:', e);
+      rotasFalhas.push(e?.message || String(e));
+    }
 
-    // Atualiza todos os registros vinculados àquele pedido no Odoo (se existirem)
-    if (pedidosEncontrados && pedidosEncontrados.length > 0) {
-      for (const p of pedidosEncontrados) {
+    // 8. Atualiza PedidoOdoo SOMENTE por match estrito de numero_pedido (nunca odoo_id/of_odoo_id)
+    let pedidosAtualizados = 0;
+    try {
+      const variantes = variantesNumeroPedido(pedidoCanonico);
+      const candidatos = await base44.asServiceRole.entities.PedidoOdoo.filter(
+        { numero_pedido: { $in: variantes } },
+        '-created_date',
+        50
+      ).catch(() => []);
+
+      const pedidosExatos = (Array.isArray(candidatos) ? candidatos : []).filter(
+        (p: any) => chavePedidoPdf(p?.numero_pedido) === chave
+      );
+
+      for (const p of pedidosExatos) {
         await base44.asServiceRole.entities.PedidoOdoo.update(p.id, {
           pdf_pedido_url: fileUrl,
           pdf_pedido_nome: nomeOriginal,
-          pdf_url: fileUrl
-        }).catch((e: any) => {
-          console.warn(`[receberPdfOdoo] Falha ao atualizar PedidoOdoo ${p.id}:`, e);
-        });
+        })
+          .then(() => {
+            pedidosAtualizados++;
+          })
+          .catch((e: any) => {
+            console.warn(`[receberPdfOdoo] Falha ao atualizar PedidoOdoo ${p.id}:`, e);
+          });
       }
+    } catch (e) {
+      console.warn('[receberPdfOdoo] Falha ao sincronizar PedidoOdoo:', e);
     }
 
-    // 10. Resposta positiva definitiva confirmando armazenamento e associação (200 OK)
+    if (!pedidoPdfGravado && rotasAtualizadas === 0 && pedidosAtualizados === 0) {
+      return Response.json(
+        {
+          success: false,
+          request_id: requestId || undefined,
+          pedido: pedidoCanonico,
+          file_url: fileUrl,
+          pedido_pdf_gravado: false,
+          rotas_atualizadas: 0,
+          rotas_falhas: rotasFalhas.length ? rotasFalhas : undefined,
+          pedidos_atualizados: 0,
+          message: 'Arquivo enviado ao storage, mas falhou ao persistir vínculo em PedidoPdf, RotaEntrega e PedidoOdoo.',
+        },
+        { status: 500 }
+      );
+    }
+
     return Response.json(
       {
         success: true,
         request_id: requestId || undefined,
-        pedido: pedidoRaw,
-        message: 'PDF recebido e associado com sucesso.',
+        pedido: pedidoCanonico,
+        pedido_original: pedidoRaw,
+        message: 'PDF validado, armazenado e associado com sucesso.',
         file_url: fileUrl,
+        pdf_nome: nomeOriginal,
+        tamanho_bytes: bytes.length,
+        pedido_pdf_gravado: pedidoPdfGravado,
         rotas_atualizadas: rotasAtualizadas,
-        pedidos_atualizados: pedidosEncontrados?.length || 0
+        rotas_falhas: rotasFalhas.length ? rotasFalhas : undefined,
+        pedidos_atualizados: pedidosAtualizados,
       },
       { status: 200 }
     );
@@ -221,7 +339,7 @@ export default async function(req: Request): Promise<Response> {
     return Response.json(
       {
         success: false,
-        message: `Erro interno ao processar o documento: ${error.message || String(error)}`
+        message: `Erro interno ao processar o documento: ${error?.message || String(error)}`,
       },
       { status: 500 }
     );

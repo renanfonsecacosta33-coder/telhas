@@ -8,7 +8,6 @@ import { Link } from "react-router-dom";
 import GaleriaFotosRota from "@/components/logistica/GaleriaFotosRota";
 import {
   Truck,
-  Eye,
   Factory,
   Layers,
   PackageCheck,
@@ -29,12 +28,10 @@ import {
   MapPin,
   Calendar,
   CheckCircle2,
-  AlertCircle,
   ExternalLink,
   Clock,
   Upload,
   Zap,
-  Check,
   MoreHorizontal
 } from "lucide-react";
 import {
@@ -44,22 +41,45 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogCancel,
+} from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import ImageViewer from "@/components/ui/ImageViewer";
-import RotaCarregamentoSlot from "@/components/logistica/RotaCarregamentoSlot";
 import { parseRotaImage } from "@/lib/rotaParser";
 import { useInvestigacaoBarracoes } from "@/lib/investigacaoBarracoesHelper";
 import FotoPedidoButton from "@/components/logistica/FotoPedidoButton";
-import RotaTraseiraCaminhaoSlot from "@/components/logistica/RotaTraseiraCaminhaoSlot";
 import EditarRotaDialog from "@/components/logistica/EditarRotaDialog";
 import PedidoOdooDetalheDialog from "@/components/pcp/PedidoOdooDetalheDialog";
 import {
-  TIPOS_VEICULOS,
   obterVeiculoPorIdOuNome,
   calcularPesoRota,
   analisarCapacidadeCaminhao,
 } from "@/lib/veiculosCapacidadeHelper";
-import { baixarRomaneioPdf, imprimirRomaneioHtml } from "@/lib/romaneioCargaPdfHelper";
+import {
+  baixarRomaneioPdf,
+  imprimirRomaneioHtml,
+  montarMapaPedidoOdooEstrito,
+} from "@/lib/romaneioCargaPdfHelper";
+import {
+  atualizarPedidosOdooComPdf,
+  chavePedidoPdf,
+  deduplicarItensRomaneio,
+  itemCorrespondeAoPedido,
+  normalizarPedidoPdf,
+  numeroOdooRota,
+  resolverPdfItem,
+  upsertPedidoPdf,
+  useMapaPedidosPdf,
+  validarArquivoPdfLocal,
+  variantesNumeroPedido,
+} from "@/lib/pedidoPdfHelper";
 
 const DEP_LABEL = { telhas: "Telhas", corte_dobra: "Corte e Dobra", expedicao: "Expedição" };
 const DEP_COLOR = {
@@ -79,6 +99,8 @@ export default function RotaEntregaCard({
   const [viewerName, setViewerName] = useState("");
   const [replacingRota, setReplacingRota] = useState(false);
   const [solicitandoPdfs, setSolicitandoPdfs] = useState(false);
+  const [rebuscandoPedido, setRebuscandoPedido] = useState(null);
+  const [romaneioConfirmacao, setRomaneioConfirmacao] = useState(null);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [pedidoOdooModal, setPedidoOdooModal] = useState(null);
   const [tabelaExpandida, setTabelaExpandida] = useState(true);
@@ -87,21 +109,61 @@ export default function RotaEntregaCard({
   const editRotaRef = useRef(null);
   const queryClient = useQueryClient();
 
-  const handleAnexarPdfManual = async (numeroPedido, file) => {
+  const { getInfoPedido } = useInvestigacaoBarracoes(rota.unidade);
+
+  const itens = useMemo(() => {
+    try { return JSON.parse(rota.itens_json || "[]"); } catch { return []; }
+  }, [rota.itens_json]);
+
+  const { mapaPedidoPdf } = useMapaPedidosPdf(itens);
+
+  const handleAnexarPdfManual = async (itemAlvo, file, itemIndex = -1) => {
     if (!file) return;
-    if (!file.name.toLowerCase().endsWith(".pdf") && file.type !== "application/pdf") {
-      toast.error("Por favor, selecione um arquivo em formato PDF.");
+    const numeroExibicao = String(itemAlvo?.numero_pedido || itemAlvo?.numero_odoo || "").trim();
+    const canonicoAlvo = numeroOdooRota(itemAlvo);
+    const numeroAlvo = canonicoAlvo || numeroExibicao;
+
+    const validacao = await validarArquivoPdfLocal(file);
+    if (!validacao.valido) {
+      toast.error(validacao.motivo || "Por favor, selecione um arquivo PDF válido.");
       return;
     }
-    setAnexandoPdfPedido(numeroPedido);
-    toast.loading(`Enviando PDF do Pedido #${numeroPedido}...`, { id: "upload-pdf-manual" });
+
+    setAnexandoPdfPedido(numeroExibicao || numeroAlvo || String(itemIndex));
+    toast.loading(`Enviando PDF do Pedido #${numeroExibicao || numeroAlvo}...`, { id: "upload-pdf-manual" });
     try {
       const uploadRes = await base44.integrations.Core.UploadFile({ file });
       const fileUrl = uploadRes?.file_url;
       if (!fileUrl) throw new Error("Servidor não retornou link permanente.");
 
-      const novosItens = itens.map((it) => {
-        if (String(it.numero_pedido).trim() === String(numeroPedido).trim()) {
+      // 1. Fonte única de verdade: upsert em PedidoPdf
+      if (canonicoAlvo) {
+        await upsertPedidoPdf({
+          numeroPedido: canonicoAlvo,
+          pdfUrl: fileUrl,
+          pdfNome: file.name,
+          tamanhoBytes: file.size,
+          origem: "manual",
+        });
+      }
+
+      // 2. Relê a rota mais recente antes de salvar itens_json (evita sobrescrever PDFs concorrentes)
+      const rotaAtual = await base44.entities.RotaEntrega.get(rota.id).catch(() => rota);
+      let itensAtuais = itens;
+      try {
+        itensAtuais = JSON.parse(rotaAtual?.itens_json || "[]");
+      } catch {
+        itensAtuais = itens;
+      }
+
+      const numPedidoAlvoTrim = String(itemAlvo?.numero_pedido || "").trim();
+      const novosItens = itensAtuais.map((it, i) => {
+        const bate = canonicoAlvo
+          ? itemCorrespondeAoPedido(it, canonicoAlvo)
+          : numPedidoAlvoTrim
+          ? String(it.numero_pedido || "").trim() === numPedidoAlvoTrim
+          : i === itemIndex;
+        if (bate) {
           return {
             ...it,
             pdf_url: fileUrl,
@@ -115,29 +177,20 @@ export default function RotaEntregaCard({
         itens_json: JSON.stringify(novosItens)
       });
 
-      // Tenta atualizar também em PedidoOdoo para sincronizar
-      try {
-        const limpo = String(numeroPedido).replace(/\D/g, "");
-        const pOdoos = await base44.entities.PedidoOdoo.filter({
-          $or: [
-            { numero_pedido: String(numeroPedido) },
-            ...(limpo ? [{ numero_pedido: limpo }, { numero_pedido: `S${limpo.padStart(5, "0")}` }] : [])
-          ]
-        }, "-created_date", 2);
-        if (pOdoos && pOdoos.length > 0) {
-          for (const p of pOdoos) {
-            await base44.entities.PedidoOdoo.update(p.id, {
-              pdf_pedido_url: fileUrl,
-              pdf_pedido_nome: file.name,
-              pdf_url: fileUrl
-            }).catch(() => {});
-          }
-        }
-      } catch {}
+      // 3. Atualiza TODOS os PedidoOdoo correspondentes por match estrito (sem limite 2 e sem pdf_url inexistente)
+      if (canonicoAlvo) {
+        await atualizarPedidosOdooComPdf({
+          numeroPedido: canonicoAlvo,
+          pdfUrl: fileUrl,
+          pdfNome: file.name,
+        });
+      }
 
+      queryClient.invalidateQueries({ queryKey: ["pedidos-pdf"] });
       queryClient.invalidateQueries({ queryKey: ["rotas-entrega"] });
       queryClient.invalidateQueries({ queryKey: ["pedidos-odoo"] });
-      toast.success(`PDF do Pedido #${numeroPedido} anexado com sucesso!`, { id: "upload-pdf-manual" });
+      queryClient.invalidateQueries({ queryKey: ["investigacao-barracoes-realtime-global"] });
+      toast.success(`PDF do Pedido #${numeroExibicao || numeroAlvo} anexado com sucesso!`, { id: "upload-pdf-manual" });
     } catch (err) {
       toast.error("Erro ao anexar PDF: " + (err?.message || "tente novamente"), { id: "upload-pdf-manual" });
     } finally {
@@ -145,80 +198,93 @@ export default function RotaEntregaCard({
     }
   };
 
-  const handleSolicitarPdfsOdoo = async () => {
-    const listaPedidos = itens.map((it) => it.numero_pedido).filter(Boolean);
-    if (listaPedidos.length === 0) {
-      toast.error("Nenhum pedido identificado nesta rota.");
-      return;
+  const handleSolicitarPdfsOdoo = async ({ forcar = false, pedidosEspecificos = null } = {}) => {
+    const ehIndividual = Array.isArray(pedidosEspecificos) && pedidosEspecificos.length === 1;
+    const toastId = ehIndividual ? `puxar-pdf-${pedidosEspecificos[0]}` : "puxar-pdfs";
+
+    if (ehIndividual) {
+      setRebuscandoPedido(pedidosEspecificos[0]);
+    } else {
+      setSolicitandoPdfs(true);
     }
-    setSolicitandoPdfs(true);
-    toast.loading("Disparando solicitação de PDFs para o Odoo ERP...", { id: "puxar-pdfs" });
+
+    toast.loading(
+      ehIndividual
+        ? `Re-solicitando PDF de #${pedidosEspecificos[0]} ao Odoo ERP...`
+        : forcar
+        ? "Forçando re-busca de TODOS os PDFs desta carga no Odoo ERP..."
+        : "Solicitando PDFs faltantes ao Odoo ERP...",
+      { id: toastId }
+    );
+
     try {
-      const rawRes = await base44.functions.invoke("solicitarPdfsOdoo", {
+      const payload = {
         rota_id: rota.id,
-        pedidos: listaPedidos,
-      });
+        forcar,
+        ...(Array.isArray(pedidosEspecificos) && pedidosEspecificos.length > 0
+          ? { pedidos: pedidosEspecificos }
+          : {}),
+      };
+
+      const rawRes = await base44.functions.invoke("solicitarPdfsOdoo", payload);
       const res = rawRes?.data || rawRes;
       if (res?.success) {
-        const naoLocalizados = (res.falhas || []).map((f) => f.pedido);
-        if (naoLocalizados.length > 0) {
-          toast.warning(
-            `${res.enviados} de ${res.total_pedidos} PDFs solicitados. O Odoo não localizou: ${naoLocalizados.join(", ")}.`,
-            { id: "puxar-pdfs", duration: 9000 }
-          );
+        if (res.ja_disponiveis) {
+          toast.info(res.message || "Todos os PDFs já estão disponíveis.", { id: toastId, duration: 5000 });
+        } else if (Array.isArray(res.falhas) && res.falhas.length > 0) {
+          toast.warning(res.message, { id: toastId, duration: 11000 });
         } else {
           toast.success(
-            res.ja_disponiveis ? res.message : `${res.enviados || res.total_pedidos} PDFs solicitados ao Odoo. Eles aparecem aqui conforme chegam.`,
-            { id: "puxar-pdfs", duration: 6000 }
+            res.message || `${res.enviados || res.total_pedidos} PDF(s) solicitados ao Odoo. Eles aparecem conforme chegam.`,
+            { id: toastId, duration: 6000 }
           );
         }
 
-        // O recebimento continua sendo acompanhado pela assinatura da rota,
-        // sem encerrar após 21 segundos nem recarregar todo o PCP a cada PDF.
         queryClient.invalidateQueries({ queryKey: ["rotas-entrega"] });
-      } else if (res?.status_odoo) {
-        toast.error(
-          res.message || `O Odoo recusou a solicitação (status ${res.status_odoo}). Nenhum PDF foi gerado.`,
-          { id: "puxar-pdfs", duration: 9000 }
-        );
+        queryClient.invalidateQueries({ queryKey: ["pedidos-pdf"] });
       } else if (res?.config_pendente) {
-        toast.info(res.message || "Aguardando URL do webhook fornecida pela equipe do Odoo.", { id: "puxar-pdfs" });
+        toast.info(res.message || "Aguardando URL do webhook fornecida pela equipe do Odoo.", { id: toastId });
       } else {
-        toast.error(res?.message || "Não deu boa ao solicitar PDFs ao Odoo.", { id: "puxar-pdfs" });
+        toast.error(res?.message || "Falha ao solicitar PDFs ao Odoo.", { id: toastId, duration: 10000 });
       }
     } catch (e) {
-      toast.error("Erro na comunicação com o Odoo: " + (e?.message || ""), { id: "puxar-pdfs" });
+      toast.error("Erro na comunicação com o Odoo: " + (e?.message || ""), { id: toastId, duration: 9000 });
     } finally {
-      setSolicitandoPdfs(false);
+      if (ehIndividual) {
+        setRebuscandoPedido(null);
+      } else {
+        setSolicitandoPdfs(false);
+      }
     }
   };
 
   const handleAbrirOdoo = async (it, info) => {
-    if (info?.pedidoOdoo) {
+    if (info?.matchExatoNumero && info?.pedidoOdoo) {
       setPedidoOdooModal(info.pedidoOdoo);
       return;
     }
-    const num = it.numero_odoo || it.numero_pedido;
-    if (!num || String(num).toUpperCase() === "NT") {
-      toast.info(`Pedido #${it.numero_pedido} não possui vínculo no Odoo ERP.`);
+    const canonico = numeroOdooRota(it);
+    if (!canonico) {
+      toast.info(`Pedido #${it.numero_pedido || "—"} não possui vínculo válido no Odoo ERP.`);
       return;
     }
     try {
       toast.loading("Buscando detalhes no Odoo...", { id: "busca-odoo" });
-      const limpo = String(num).replace(/\D/g, "");
-      const res = await base44.entities.PedidoOdoo.filter({
-        $or: [
-          { odoo_id: String(num) },
-          { of_odoo_id: String(num) },
-          { numero_pedido: String(num) },
-          ...(limpo ? [{ odoo_id: limpo }, { of_odoo_id: limpo }, { numero_pedido: limpo }] : [])
-        ]
-      }, "-created_date", 1);
+      const variantes = variantesNumeroPedido(canonico);
+      const chaveAlvo = chavePedidoPdf(canonico);
+      const res = await base44.entities.PedidoOdoo.filter(
+        { numero_pedido: { $in: variantes } },
+        "-created_date",
+        20
+      );
       toast.dismiss("busca-odoo");
-      if (res && res.length > 0) {
-        setPedidoOdooModal(res[0]);
+      const exato = (Array.isArray(res) ? res : []).find(
+        (r) => chavePedidoPdf(r?.numero_pedido) === chaveAlvo
+      );
+      if (exato) {
+        setPedidoOdooModal(exato);
       } else {
-        toast.info(`Pedido Odoo #${num} não localizado no banco.`);
+        toast.info(`Pedido Odoo #${canonico} não localizado no banco.`);
       }
     } catch {
       toast.dismiss("busca-odoo");
@@ -245,25 +311,31 @@ export default function RotaEntregaCard({
         data_criacao: format(new Date(), "yyyy-MM-dd"),
       });
       queryClient.invalidateQueries({ queryKey: ["rotas-entrega"] });
+      queryClient.invalidateQueries({ queryKey: ["pedidos-pdf"] });
       toast.success("Rota atualizada! IA releu todos os dados.");
 
-      // 🚀 Gatilho imediato ao trocar a foto da rota: solicita os PDFs ao Odoo
-      const pedidosParaPdf = (parsed.itens || []).map((i) => i.numero_pedido).filter(Boolean);
-      if (pedidosParaPdf.length > 0) {
-        toast.info(`🔄 Solicitando PDFs de ${pedidosParaPdf.length} pedidos ao Odoo...`, { duration: 3500 });
-        base44.functions
-          .invoke("solicitarPdfsOdoo", {
-            pedidos: pedidosParaPdf,
-            rota_id: rota.id,
-            rota_titulo: parsed.titulo || rota.titulo,
-          })
-          .then((res) => {
-            if (res?.data?.success) {
-              toast.success(`✅ Pedido de PDFs disparado ao Odoo (${pedidosParaPdf.length} pedidos)!`);
+      // Solicita apenas os PDFs faltantes para a nova lista salva na rota
+      base44.functions
+        .invoke("solicitarPdfsOdoo", {
+          rota_id: rota.id,
+          forcar: false,
+          rota_titulo: parsed.titulo || rota.titulo,
+        })
+        .then((raw) => {
+          const data = raw?.data || raw;
+          queryClient.invalidateQueries({ queryKey: ["rotas-entrega"] });
+          queryClient.invalidateQueries({ queryKey: ["pedidos-pdf"] });
+          if (data?.success) {
+            if (Array.isArray(data.falhas) && data.falhas.length > 0) {
+              toast.warning(data.message, { duration: 10000 });
+            } else if (!data.ja_disponiveis) {
+              toast.success(data.message || "Solicitação de PDFs disparada ao Odoo!");
             }
-          })
-          .catch(() => {});
-      }
+          } else if (data?.message) {
+            toast.error(data.message, { duration: 9000 });
+          }
+        })
+        .catch(() => {});
     } catch (e) {
       toast.error("Erro ao atualizar rota: " + (e?.message || ""));
     } finally {
@@ -283,12 +355,6 @@ export default function RotaEntregaCard({
     }
   };
 
-  const { getInfoPedido } = useInvestigacaoBarracoes(rota.unidade);
-
-  const itens = useMemo(() => {
-    try { return JSON.parse(rota.itens_json || "[]"); } catch { return []; }
-  }, [rota.itens_json]);
-
   const resumoBarracoes = useMemo(() => {
     let telhas = 0;
     let cd = 0;
@@ -296,7 +362,7 @@ export default function RotaEntregaCard({
     let aguardando = 0;
 
     itens.forEach((it) => {
-      const info = getInfoPedido(it.numero_pedido);
+      const info = getInfoPedido(it.numero_pedido, it.observacao, rota.titulo, it.numero_odoo);
       const b = info?.barracao || it.barracao_sugerido || "aguardando";
       if (b === "ambos") ambos++;
       else if (b === "telhas") telhas++;
@@ -305,24 +371,24 @@ export default function RotaEntregaCard({
     });
 
     return { telhas, cd, ambos, aguardando };
-  }, [itens, getInfoPedido]);
+  }, [itens, getInfoPedido, rota.titulo]);
 
   const itensFiltrados = useMemo(() => {
     if (!departamento) return itens;
     return itens.filter((i) => {
-      const info = getInfoPedido(i.numero_pedido);
+      const info = getInfoPedido(i.numero_pedido, i.observacao, rota.titulo, i.numero_odoo);
       const b = info?.barracao || i.barracao_sugerido;
       if (departamento === "telhas") return b === "telhas" || b === "ambos" || (i.departamentos || []).includes("telhas");
       if (departamento === "corte_dobra") return b === "corte_dobra" || b === "ambos" || (i.departamentos || []).includes("corte_dobra");
       return (i.departamentos || []).includes(departamento);
     });
-  }, [itens, departamento, getInfoPedido]);
+  }, [itens, departamento, getInfoPedido, rota.titulo]);
 
-  // Mapa de investigações para estimativa de peso físico da rota
+  // Mapa de investigações para estimativa de peso físico da rota (indexado por chave canônica e numero_pedido não vazio)
   const infoPedidosMap = useMemo(() => {
     const map = {};
     itens.forEach((it) => {
-      map[it.numero_pedido] = getInfoPedido(
+      const info = getInfoPedido(
         it.numero_pedido,
         it.observacao,
         rota.titulo,
@@ -330,22 +396,66 @@ export default function RotaEntregaCard({
         it.cliente,
         it.vendedor
       );
+      const canonico = numeroOdooRota(it);
+      const numPed = String(it.numero_pedido || "").trim();
+      if (canonico) map[canonico] = info;
+      if (numPed) map[numPed] = info;
     });
     return map;
   }, [itens, getInfoPedido, rota.titulo]);
 
-  // Quantidade de PDFs recebidos do Odoo e disponíveis nesta rota
-  const totalPdfsProntos = useMemo(() => {
-    return itens.filter((it) => {
-      const info = infoPedidosMap[it.numero_pedido];
-      return Boolean(
-        it.pdf_url ||
-        info?.pedidoOdoo?.pdf_pedido_url ||
-        info?.pedidoOdoo?.pdf_url ||
-        info?.anexos?.find((a) => a?.toLowerCase?.()?.endsWith(".pdf"))
-      );
-    }).length;
+  // Mapa estrito de PedidoOdoo (somente match exato de numero_pedido, sem croquis nem Cliente+Vendedor)
+  const mapaPedidoOdoo = useMemo(() => {
+    return montarMapaPedidoOdooEstrito(itens, infoPedidosMap);
   }, [itens, infoPedidosMap]);
+
+  // Mesma fonte unificada e deduplicação usada no gerarRomaneioPdf
+  const resumoPdfsRota = useMemo(() => {
+    return deduplicarItensRomaneio(itens, (it) =>
+      resolverPdfItem({ item: it, mapaPedidoPdf, mapaPedidoOdoo })
+    );
+  }, [itens, mapaPedidoPdf, mapaPedidoOdoo]);
+
+  const conflitosPdf = resumoPdfsRota.conflitos_pdf || [];
+  const conflitoPorPedido = useMemo(() => {
+    const map = {};
+    for (const c of conflitosPdf) {
+      if (c.canonico) map[c.canonico] = c;
+      if (c.pedido) map[c.pedido] = c;
+    }
+    return map;
+  }, [conflitosPdf]);
+
+  const totalPdfsProntos = resumoPdfsRota.incluir.length;
+  const totalPedidosUnicos =
+    resumoPdfsRota.incluir.length + resumoPdfsRota.sem_pdf.length + conflitosPdf.length;
+  const pedidosSemPdf = resumoPdfsRota.sem_pdf;
+
+  const executarRomaneio = (modo) => {
+    const opcoes = {
+      filialAtiva: rota.unidade,
+      infoPedidosMap,
+      mapaPedidoPdf,
+      mapaPedidoOdoo,
+    };
+    if (modo === "baixar") {
+      baixarRomaneioPdf(rota, opcoes);
+    } else {
+      imprimirRomaneioHtml(rota, opcoes);
+    }
+  };
+
+  const iniciarAcaoRomaneio = (modo) => {
+    if (pedidosSemPdf.length > 0 || conflitosPdf.length > 0) {
+      setRomaneioConfirmacao({
+        modo,
+        faltantes: pedidosSemPdf,
+        conflitos: conflitosPdf,
+      });
+      return;
+    }
+    executarRomaneio(modo);
+  };
 
   // Cálculo de peso total carregado (telhas, CD e itens)
   const dadosPeso = useMemo(() => {
@@ -372,28 +482,44 @@ export default function RotaEntregaCard({
     return list;
   }, [rota]);
 
-  const alterarBarracaoPedido = async (numeroPedido, novoBarracao) => {
-    const novosItens = itens.map((it) => {
-      if (String(it.numero_pedido).trim() === String(numeroPedido).trim()) {
-        const deps = [];
-        if (novoBarracao === "telhas" || novoBarracao === "ambos") deps.push("telhas");
-        if (novoBarracao === "corte_dobra" || novoBarracao === "ambos") deps.push("corte_dobra");
-        if (novoBarracao === "aguardando") deps.push("expedicao");
-        return {
-          ...it,
-          barracao_sugerido: novoBarracao,
-          departamentos: deps,
-        };
-      }
-      return it;
-    });
-
+  const alterarBarracaoPedido = async (itemAlvo, novoBarracao, itemIndex = -1) => {
+    const numeroExibicao = String(itemAlvo?.numero_pedido || "").trim();
+    const canonicoAlvo = numeroOdooRota(itemAlvo);
     try {
+      // Relê a rota mais recente antes de salvar itens_json para nunca apagar PDFs recém-chegados
+      const rotaAtual = await base44.entities.RotaEntrega.get(rota.id).catch(() => rota);
+      let itensAtuais = itens;
+      try {
+        itensAtuais = JSON.parse(rotaAtual?.itens_json || "[]");
+      } catch {
+        itensAtuais = itens;
+      }
+
+      const novosItens = itensAtuais.map((it, i) => {
+        const bate = canonicoAlvo
+          ? itemCorrespondeAoPedido(it, canonicoAlvo)
+          : numeroExibicao
+          ? String(it.numero_pedido || "").trim() === numeroExibicao
+          : i === itemIndex;
+        if (bate) {
+          const deps = [];
+          if (novoBarracao === "telhas" || novoBarracao === "ambos") deps.push("telhas");
+          if (novoBarracao === "corte_dobra" || novoBarracao === "ambos") deps.push("corte_dobra");
+          if (novoBarracao === "aguardando") deps.push("expedicao");
+          return {
+            ...it,
+            barracao_sugerido: novoBarracao,
+            departamentos: deps,
+          };
+        }
+        return it;
+      });
+
       await base44.entities.RotaEntrega.update(rota.id, {
         itens_json: JSON.stringify(novosItens),
       });
       queryClient.invalidateQueries({ queryKey: ["rotas-entrega"] });
-      toast.success(`Pedido #${numeroPedido} alterado para ${novoBarracao === "telhas" ? "Telhas" : novoBarracao === "corte_dobra" ? "Corte & Dobra" : novoBarracao === "ambos" ? "Ambos" : "Aguardando"}!`);
+      toast.success(`Pedido #${numeroExibicao || canonicoAlvo} alterado para ${novoBarracao === "telhas" ? "Telhas" : novoBarracao === "corte_dobra" ? "Corte & Dobra" : novoBarracao === "ambos" ? "Ambos" : "Aguardando"}!`);
     } catch (e) {
       toast.error("Erro ao alterar barracão: " + (e?.message || ""));
     }
@@ -480,7 +606,7 @@ export default function RotaEntregaCard({
           {/* Botão Oficial Primário: Imprimir Romaneio em PDF */}
           <Button
             size="sm"
-            onClick={() => imprimirRomaneioHtml(rota, { filialAtiva: rota.unidade, infoPedidosMap })}
+            onClick={() => iniciarAcaoRomaneio("imprimir")}
             className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs h-9 px-3.5 shadow-sm cursor-pointer"
             title="Abrir folha oficial do Romaneio/Manifesto de Carga para impressão ou salvar em PDF"
           >
@@ -488,21 +614,25 @@ export default function RotaEntregaCard({
             <span>Imprimir Romaneio (PDF)</span>
           </Button>
 
-          {/* Indicador de Status: Deu boa ou não na busca de PDFs */}
-          {totalPdfsProntos === itens.length && itens.length > 0 ? (
+          {/* Indicador de Status: mesma regra unificada do gerarRomaneioPdf */}
+          {totalPdfsProntos === totalPedidosUnicos && totalPedidosUnicos > 0 ? (
             <Badge className="bg-emerald-100 hover:bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950 dark:text-emerald-200 font-bold text-xs gap-1.5 py-1 px-2.5 h-9 flex items-center shadow-2xs">
               <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              <span>Deu boa! {totalPdfsProntos}/{itens.length} PDFs</span>
+              <span>Deu boa! {totalPdfsProntos}/{totalPedidosUnicos} PDFs</span>
             </Badge>
           ) : totalPdfsProntos > 0 ? (
-            <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950 dark:text-amber-300 font-bold text-xs gap-1.5 py-1 px-2.5 h-9 flex items-center">
+            <Badge
+              variant="outline"
+              className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950 dark:text-amber-300 font-bold text-xs gap-1.5 py-1 px-2.5 h-9 flex items-center"
+              title={`Faltando PDF para: ${pedidosSemPdf.map((p) => `#${p}`).join(", ")}`}
+            >
               <Clock className="w-3.5 h-3.5 text-amber-600" />
-              <span>PDFs: {totalPdfsProntos}/{itens.length}</span>
+              <span>PDFs: {totalPdfsProntos}/{totalPedidosUnicos}</span>
             </Badge>
           ) : (
             <Badge variant="outline" className="text-slate-500 border-slate-300 dark:border-slate-700 font-medium text-xs gap-1.5 py-1 px-2.5 h-9 flex items-center" title="Nenhum PDF recebido do Odoo para esta rota ainda.">
               <Clock className="w-3.5 h-3.5 text-slate-400" />
-              <span>0/{itens.length} PDFs</span>
+              <span>0/{totalPedidosUnicos} PDFs</span>
             </Badge>
           )}
 
@@ -522,18 +652,29 @@ export default function RotaEntregaCard({
                 <MoreHorizontal className="w-4 h-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56 p-1.5 space-y-1">
+            <DropdownMenuContent align="end" className="w-64 p-1.5 space-y-1">
               <DropdownMenuItem
-                onClick={handleSolicitarPdfsOdoo}
+                onClick={() => handleSolicitarPdfsOdoo({ forcar: false })}
                 disabled={solicitandoPdfs}
                 className="gap-2 cursor-pointer text-xs font-semibold"
               >
                 {solicitandoPdfs ? <Loader2 className="w-4 h-4 animate-spin text-blue-600" /> : <RefreshCw className="w-4 h-4 text-blue-600" />}
-                <span>Puxar PDFs do Odoo</span>
+                <span>Puxar PDFs faltantes do Odoo</span>
               </DropdownMenuItem>
 
               <DropdownMenuItem
-                onClick={() => baixarRomaneioPdf(rota, { filialAtiva: rota.unidade, infoPedidosMap })}
+                onClick={() => handleSolicitarPdfsOdoo({ forcar: true })}
+                disabled={solicitandoPdfs}
+                className="gap-2 cursor-pointer text-xs font-semibold text-amber-700 dark:text-amber-300"
+              >
+                {solicitandoPdfs ? <Loader2 className="w-4 h-4 animate-spin text-amber-600" /> : <Zap className="w-4 h-4 text-amber-600" />}
+                <span>Re-puxar TODOS os PDFs (Forçar)</span>
+              </DropdownMenuItem>
+
+              <DropdownMenuSeparator />
+
+              <DropdownMenuItem
+                onClick={() => iniciarAcaoRomaneio("baixar")}
                 className="gap-2 cursor-pointer text-xs font-semibold"
               >
                 <Download className="w-4 h-4 text-emerald-600" />
@@ -708,16 +849,22 @@ export default function RotaEntregaCard({
                       ? "border-l-4 border-l-purple-500 bg-purple-50/20 dark:bg-purple-950/10"
                       : "border-l-4 border-l-slate-300 dark:border-l-slate-700";
 
-                    // Resolução do PDF oficial do pedido
-                    const pdfUrl =
-                      it.pdf_url ||
-                      info?.pedidoOdoo?.pdf_pedido_url ||
-                      info?.pedidoOdoo?.pdf_url ||
-                      info?.anexos?.find((a) => a?.toLowerCase?.()?.endsWith(".pdf"));
-                    const pdfNome =
-                      it.pdf_nome ||
-                      info?.pedidoOdoo?.pdf_pedido_nome ||
-                      `Pedido_${it.numero_pedido}.pdf`;
+                    // Resolução unificada do PDF oficial do pedido (sem croquis anexo_1..10 e sem Cliente+Vendedor)
+                    const pdfResolvido = resolverPdfItem({
+                      item: it,
+                      mapaPedidoPdf,
+                      mapaPedidoOdoo,
+                    });
+                    const pdfUrl = pdfResolvido.url;
+                    const pdfNome = pdfResolvido.nome || `Pedido_${it.numero_pedido}.pdf`;
+                    const pedidoCanonico = pdfResolvido.canonico || numeroOdooRota(it);
+                    const conflitoPdfItem =
+                      (pedidoCanonico && conflitoPorPedido[pedidoCanonico]) ||
+                      (it.numero_pedido && conflitoPorPedido[String(it.numero_pedido).trim()]) ||
+                      null;
+                    const estaRebuscandoEste = Boolean(pedidoCanonico && rebuscandoPedido === pedidoCanonico);
+                    const chaveUploadAtual = String(it.numero_pedido || pedidoCanonico || idx).trim();
+                    const chaveDetalheRow = `${idx}-${pedidoCanonico || it.numero_pedido || ""}`;
 
                     // Cálculo do progresso no chão de fábrica
                     const maquinasAtuais = [
@@ -748,7 +895,7 @@ export default function RotaEntregaCard({
                       : 0;
 
                     const pctPronto = Math.round((itensProntosCount / totalItensProd) * 100);
-                    const estaExpandido = itemDetalheExpandido === it.numero_pedido;
+                    const estaExpandido = itemDetalheExpandido === chaveDetalheRow;
 
                     return (
                       <React.Fragment key={idx}>
@@ -794,7 +941,7 @@ export default function RotaEntregaCard({
                           <td className="p-2.5">
                             <select
                               value={setor}
-                              onChange={(e) => alterarBarracaoPedido(it.numero_pedido, e.target.value)}
+                              onChange={(e) => alterarBarracaoPedido(it, e.target.value, idx)}
                               className={`text-xs font-bold px-2 py-1 rounded-md border cursor-pointer outline-none transition-colors shadow-2xs ${
                                 isTelhas
                                   ? "bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-950/60 dark:text-blue-200 dark:border-blue-800"
@@ -857,7 +1004,7 @@ export default function RotaEntregaCard({
                               {produtos.length > 0 && (
                                 <button
                                   type="button"
-                                  onClick={() => setItemDetalheExpandido(estaExpandido ? null : it.numero_pedido)}
+                                  onClick={() => setItemDetalheExpandido(estaExpandido ? null : chaveDetalheRow)}
                                   className="text-[10px] text-primary hover:underline font-bold flex items-center gap-0.5 cursor-pointer"
                                 >
                                   {estaExpandido ? "Ocultar peças" : `Ver ${produtos.length} peças`}
@@ -893,13 +1040,45 @@ export default function RotaEntregaCard({
                                   href={pdfUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center h-7 px-2.5 gap-1.5 text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800 rounded-md shadow-2xs cursor-pointer group transition-colors"
-                                  title={`Abrir PDF oficial do Pedido #${it.numero_pedido} (${pdfNome})`}
+                                  className={`inline-flex items-center h-7 px-2.5 gap-1.5 text-xs font-bold border rounded-md shadow-2xs cursor-pointer group transition-colors ${
+                                    conflitoPdfItem
+                                      ? "bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800"
+                                      : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800"
+                                  }`}
+                                  title={
+                                    conflitoPdfItem
+                                      ? `Atenção: este pedido está apontando para o mesmo PDF de #${conflitoPdfItem.conflito_com}. Clique no botão de re-puxar para corrigir.`
+                                      : `Abrir PDF oficial do Pedido #${pedidoCanonico || it.numero_pedido} (${pdfNome})`
+                                  }
                                 >
-                                  <FileText className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 group-hover:scale-110 transition-transform" />
-                                  <span>Ver PDF</span>
-                                  <ExternalLink className="w-3 h-3 text-emerald-500 opacity-60" />
+                                  {conflitoPdfItem ? (
+                                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                                  ) : (
+                                    <FileText className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 group-hover:scale-110 transition-transform" />
+                                  )}
+                                  <span>{conflitoPdfItem ? "PDF duplicado" : "Ver PDF"}</span>
+                                  <ExternalLink className="w-3 h-3 opacity-60" />
                                 </a>
+                                {pedidoCanonico && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleSolicitarPdfsOdoo({
+                                        forcar: true,
+                                        pedidosEspecificos: [pedidoCanonico],
+                                      })
+                                    }
+                                    disabled={estaRebuscandoEste || solicitandoPdfs}
+                                    className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 text-blue-600 dark:text-blue-300 cursor-pointer shadow-2xs transition-colors disabled:opacity-50"
+                                    title={`Re-puxar PDF de #${pedidoCanonico} do Odoo (Forçar)`}
+                                  >
+                                    {estaRebuscandoEste ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <RefreshCw className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                )}
                                 <label
                                   className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer shadow-2xs transition-colors"
                                   title="Substituir PDF deste pedido manualmente"
@@ -907,44 +1086,71 @@ export default function RotaEntregaCard({
                                   <Upload className="w-3.5 h-3.5 text-slate-500" />
                                   <input
                                     type="file"
-                                    accept="application/pdf"
+                                    accept=".pdf,application/pdf"
                                     className="hidden"
-                                    onChange={(e) => handleAnexarPdfManual(it.numero_pedido, e.target.files?.[0])}
-                                    disabled={anexandoPdfPedido === it.numero_pedido}
+                                    onChange={(e) => {
+                                      const file = e.target.files?.[0];
+                                      e.target.value = "";
+                                      if (file) handleAnexarPdfManual(it, file, idx);
+                                    }}
+                                    disabled={anexandoPdfPedido === chaveUploadAtual}
                                   />
                                 </label>
                               </div>
                             ) : (
-                              <label
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold border cursor-pointer transition-all shadow-2xs ${
-                                  anexandoPdfPedido === it.numero_pedido
-                                    ? "bg-slate-100 text-slate-500 border-slate-300 animate-pulse"
-                                    : "bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
-                                }`}
-                                title="PDF ainda não recebido. Clique para anexar o PDF deste pedido manualmente."
-                              >
-                                <input
-                                  type="file"
-                                  accept=".pdf,application/pdf"
-                                  className="hidden"
-                                  disabled={anexandoPdfPedido === it.numero_pedido}
-                                  onChange={(e) => {
-                                    const file = e.target.files?.[0];
-                                    if (file) handleAnexarPdfManual(it.numero_pedido, file);
-                                  }}
-                                />
-                                {anexandoPdfPedido === it.numero_pedido ? (
-                                  <>
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-700" />
-                                    <span>Anexando...</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Upload className="w-3.5 h-3.5 text-amber-700" />
-                                    <span>Anexar PDF</span>
-                                  </>
+                              <div className="inline-flex items-center gap-1">
+                                {pedidoCanonico && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleSolicitarPdfsOdoo({
+                                        forcar: true,
+                                        pedidosEspecificos: [pedidoCanonico],
+                                      })
+                                    }
+                                    disabled={estaRebuscandoEste || solicitandoPdfs}
+                                    className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 text-blue-600 dark:text-blue-300 cursor-pointer shadow-2xs transition-colors disabled:opacity-50"
+                                    title={`Puxar PDF de #${pedidoCanonico} do Odoo agora`}
+                                  >
+                                    {estaRebuscandoEste ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <RefreshCw className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
                                 )}
-                              </label>
+                                <label
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold border cursor-pointer transition-all shadow-2xs ${
+                                    anexandoPdfPedido === chaveUploadAtual
+                                      ? "bg-slate-100 text-slate-500 border-slate-300 animate-pulse"
+                                      : "bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
+                                  }`}
+                                  title="PDF ainda não recebido. Clique para anexar o PDF deste pedido manualmente."
+                                >
+                                  <input
+                                    type="file"
+                                    accept=".pdf,application/pdf"
+                                    className="hidden"
+                                    disabled={anexandoPdfPedido === chaveUploadAtual}
+                                    onChange={(e) => {
+                                      const file = e.target.files?.[0];
+                                      e.target.value = "";
+                                      if (file) handleAnexarPdfManual(it, file, idx);
+                                    }}
+                                  />
+                                  {anexandoPdfPedido === chaveUploadAtual ? (
+                                    <>
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-700" />
+                                      <span>Anexando...</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Upload className="w-3.5 h-3.5 text-amber-700" />
+                                      <span>Anexar PDF</span>
+                                    </>
+                                  )}
+                                </label>
+                              </div>
                             )}
                           </td>
                           <td className="p-2.5 text-center pr-3">
@@ -1057,7 +1263,11 @@ export default function RotaEntregaCard({
         type="file"
         accept="image/*"
         className="hidden"
-        onChange={(e) => handleReplaceRota(e.target.files?.[0])}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) handleReplaceRota(f);
+        }}
       />
       <ImageViewer url={viewerUrl} name={viewerName} open={!!viewerUrl} onClose={() => setViewerUrl(null)} />
       <EditarRotaDialog open={editDialogOpen} onOpenChange={setEditDialogOpen} rota={rota} />
@@ -1068,6 +1278,114 @@ export default function RotaEntregaCard({
           onOpenChange={(op) => { if (!op) setPedidoOdooModal(null); }}
         />
       )}
+
+      {/* Diálogo de confirmação quando faltam PDFs ou há conflitos de URL duplicada antes de gerar/baixar o Romaneio */}
+      <AlertDialog
+        open={Boolean(romaneioConfirmacao)}
+        onOpenChange={(op) => {
+          if (!op) setRomaneioConfirmacao(null);
+        }}
+      >
+        {(() => {
+          const faltantes = romaneioConfirmacao?.faltantes || [];
+          const conflitos = romaneioConfirmacao?.conflitos || [];
+          const totalPendencias = faltantes.length + conflitos.length;
+          const solicitaveisFaltantes = faltantes.map(normalizarPedidoPdf).filter(Boolean);
+          const solicitaveisConflitos = conflitos.map((c) => c.canonico || normalizarPedidoPdf(c.pedido)).filter(Boolean);
+          const todosSolicitaveis = [...new Set([...solicitaveisFaltantes, ...solicitaveisConflitos])];
+          const precisaForcar = solicitaveisConflitos.length > 0;
+
+          return (
+            <AlertDialogContent className="max-w-lg">
+              <AlertDialogHeader>
+                <AlertDialogTitle className="flex items-center gap-2 text-amber-700 dark:text-amber-400">
+                  <AlertTriangle className="w-5 h-5 shrink-0" />
+                  {conflitos.length > 0 && faltantes.length === 0
+                    ? `${conflitos.length} pedido(s) com PDF duplicado neste Romaneio`
+                    : `Pendência em ${totalPendencias} PDF(s) deste Romaneio`}
+                </AlertDialogTitle>
+                <AlertDialogDescription asChild>
+                  <div className="space-y-3 text-sm">
+                    {faltantes.length > 0 && (
+                      <div className="space-y-1.5">
+                        <p className="text-foreground">
+                          Pedidos ainda sem PDF oficial vinculado (ficarão de fora se gerar agora):
+                        </p>
+                        <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto p-2.5 rounded-lg bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900">
+                          {faltantes.map((num, idxNum) => (
+                            <Badge
+                              key={`${num}-${idxNum}`}
+                              variant="outline"
+                              className="font-mono font-bold text-xs bg-white dark:bg-slate-900 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-800"
+                            >
+                              #{num}
+                            </Badge>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {conflitos.length > 0 && (
+                      <div className="space-y-1.5">
+                        <p className="text-foreground">
+                          Pedidos distintos apontando para o mesmo arquivo PDF (não serão duplicados no Romaneio):
+                        </p>
+                        <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto p-2.5 rounded-lg bg-red-50/70 dark:bg-red-950/30 border border-red-200 dark:border-red-900">
+                          {conflitos.map((c, idxConf) => (
+                            <Badge
+                              key={`${c.pedido}-${idxConf}`}
+                              variant="outline"
+                              className="font-mono font-bold text-xs bg-white dark:bg-slate-900 text-red-900 dark:text-red-200 border-red-300 dark:border-red-800"
+                            >
+                              #{c.pedido} (igual a #{c.conflito_com})
+                            </Badge>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <p className="text-xs text-muted-foreground">
+                      {todosSolicitaveis.length > 0
+                        ? "Você pode puxar os PDFs faltantes/corrigidos do Odoo agora ou gerar o Romaneio mesmo assim com aviso explícito."
+                        : "Os itens pendentes não possuem um número de pedido válido. Corrija-os em 'Editar Dados da Carga' ou gere o Romaneio mesmo assim."}
+                    </p>
+                  </div>
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter className="gap-2 sm:gap-2 flex-wrap">
+                <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    const modo = romaneioConfirmacao?.modo || "imprimir";
+                    setRomaneioConfirmacao(null);
+                    executarRomaneio(modo);
+                  }}
+                  className="border-amber-300 text-amber-800 hover:bg-amber-50 dark:text-amber-300 dark:border-amber-800 font-bold"
+                >
+                  Gerar mesmo assim com aviso
+                </Button>
+                <Button
+                  type="button"
+                  disabled={todosSolicitaveis.length === 0}
+                  onClick={() => {
+                    setRomaneioConfirmacao(null);
+                    handleSolicitarPdfsOdoo({
+                      forcar: precisaForcar,
+                      pedidosEspecificos: todosSolicitaveis,
+                    });
+                  }}
+                  className="bg-blue-600 hover:bg-blue-700 text-white font-bold gap-1.5 disabled:opacity-50"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  Puxar faltantes agora
+                </Button>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          );
+        })()}
+      </AlertDialog>
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import RotasCarrossel from "@/components/logistica/RotasCarrossel";
 import { isRotaExpirada, filtrarRotas } from "@/lib/rotaDataHelper";
+import { useRealtimeLogisticaPdfs } from "@/lib/pedidoPdfHelper";
 
 /**
  * Seção reutilizável que exibe as Rotas de Entrega distribuídas pela IA.
@@ -48,16 +49,8 @@ export default function RotasEntregaSection({
     refetchOnWindowFocus: false,
   });
 
-  // Aplica o documento recebido diretamente na rota em tela, sem polling
-  // por pedido e sem prazo de 21s para deixar de acompanhar os PDFs.
-  useEffect(() => base44.entities.RotaEntrega.subscribe((evento) => {
-    if (evento.type !== "update" || !evento.data?.itens_json) return;
-    queryClient.setQueriesData({ queryKey: ["rotas-entrega"] }, (lista) =>
-      Array.isArray(lista)
-        ? lista.map(rota => rota.id === evento.id ? { ...rota, ...evento.data } : rota)
-        : lista
-    );
-  }), [queryClient]);
+  // Assina RotaEntrega e PedidoPdf em tempo real, tratando payloads _oversize
+  useRealtimeLogisticaPdfs();
 
   // Arquiva automaticamente rotas cuja data de ENTREGA já passou (no dia seguinte)
   const arquivarExpiradas = useCallback(async (lista) => {

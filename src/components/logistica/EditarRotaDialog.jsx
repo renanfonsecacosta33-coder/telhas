@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect } from "react";
 import { base44 } from "@/api/base44Client";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -21,13 +21,16 @@ import {
   Calendar,
   StickyNote,
   DollarSign,
-  Trash2,
   Plus,
-  GripVertical,
   X,
   Weight,
 } from "lucide-react";
 import { TIPOS_VEICULOS, obterVeiculoPorIdOuNome } from "@/lib/veiculosCapacidadeHelper";
+import {
+  aplicarAlteracaoNumeroItem,
+  mesclarItensRotaPreservandoPdfs,
+  numeroOdooRota,
+} from "@/lib/pedidoPdfHelper";
 
 const STATUS_OPTIONS = [
   { value: "distribuido", label: "Distribuído", cor: "bg-blue-100 text-blue-700" },
@@ -65,9 +68,9 @@ export default function EditarRotaDialog({ open, onOpenChange, rota }) {
   // Itens (pedidos) da rota
   const [itens, setItens] = useState([]);
 
-  // Inicializa os campos quando a rota muda
+  // Inicializa os campos ao abrir o diálogo ou trocar de rota (não reseta se um PDF chegar em realtime durante a edição)
   useEffect(() => {
-    if (rota) {
+    if (open && rota) {
       setTitulo(rota.titulo || "");
       setMotoristaNome(rota.motorista_nome || "");
       setPlaca(rota.placa || "");
@@ -82,12 +85,22 @@ export default function EditarRotaDialog({ open, onOpenChange, rota }) {
       setNotaGeral(rota.nota_geral || "");
       setStatus(rota.status || "distribuido");
       try {
-        setItens(JSON.parse(rota.itens_json || "[]"));
+        const parsedItens = JSON.parse(rota.itens_json || "[]");
+        setItens(
+          (Array.isArray(parsedItens) ? parsedItens : []).map((it) => ({
+            ...it,
+            _canonicoOriginal: numeroOdooRota(it),
+            _temOdooDistinto:
+              Boolean(it.numero_odoo) &&
+              String(it.numero_odoo).trim() !== String(it.numero_pedido || "").trim(),
+          }))
+        );
       } catch {
         setItens([]);
       }
     }
-  }, [rota]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, rota?.id]);
 
   const handleMudarVeiculo = (novoId) => {
     setTipoVeiculo(novoId);
@@ -104,6 +117,17 @@ export default function EditarRotaDialog({ open, onOpenChange, rota }) {
     }
     setSaving(true);
     try {
+      // Relê a rota mais recente do servidor para mesclar e nunca apagar PDFs recém-chegados
+      const rotaMaisRecente = await base44.entities.RotaEntrega.get(rota.id).catch(() => rota);
+      let itensServidor = [];
+      try {
+        itensServidor = JSON.parse(rotaMaisRecente?.itens_json || "[]");
+      } catch {
+        itensServidor = [];
+      }
+
+      const itensMesclados = mesclarItensRotaPreservandoPdfs(itens, itensServidor);
+
       await base44.entities.RotaEntrega.update(rota.id, {
         titulo: titulo.trim(),
         motorista_nome: motoristaNome.trim(),
@@ -117,10 +141,11 @@ export default function EditarRotaDialog({ open, onOpenChange, rota }) {
         observacao: observacao.trim(),
         nota_geral: notaGeral.trim(),
         status,
-        itens_json: JSON.stringify(itens),
+        itens_json: JSON.stringify(itensMesclados),
       });
       queryClient.invalidateQueries({ queryKey: ["rotas-entrega"] });
       queryClient.invalidateQueries({ queryKey: ["rotas-arquivadas"] });
+      queryClient.invalidateQueries({ queryKey: ["pedidos-pdf"] });
 
       // Se status foi para carregado, em_transito ou expedido, notifica a equipe
       if (status !== rota.status && (status === "carregado" || status === "em_transito" || status === "expedido")) {
@@ -151,6 +176,25 @@ export default function EditarRotaDialog({ open, onOpenChange, rota }) {
   // Funções de edição dos itens
   const updateItem = (index, field, value) => {
     setItens((prev) => prev.map((it, i) => (i === index ? { ...it, [field]: value } : it)));
+  };
+
+  const updateNumeroItem = (index, field, value) => {
+    setItens((prev) =>
+      prev.map((it, i) => {
+        if (i !== index) return it;
+        if (field === "numero_pedido") {
+          const odooIgual =
+            !it._temOdooDistinto &&
+            (!it.numero_odoo ||
+              String(it.numero_odoo).trim() === String(it.numero_pedido || "").trim());
+          return aplicarAlteracaoNumeroItem(it, {
+            numero_pedido: value,
+            ...(odooIgual ? { numero_odoo: value } : {}),
+          });
+        }
+        return aplicarAlteracaoNumeroItem(it, { [field]: value });
+      })
+    );
   };
 
   const removeItem = (index) => {
@@ -427,15 +471,23 @@ export default function EditarRotaDialog({ open, onOpenChange, rota }) {
                       <input
                         type="text"
                         value={it.numero_pedido || ""}
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          updateItem(idx, "numero_pedido", v);
-                          updateItem(idx, "numero_odoo", v);
-                        }}
-                        placeholder="Nº Pedido (Odoo)"
-                        className="h-7 px-2 rounded border border-blue-300 dark:border-blue-700 bg-blue-50/50 dark:bg-blue-950/20 text-xs font-mono font-bold w-28 text-blue-700 dark:text-blue-300 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                        title="Nº Pedido Odoo"
+                        onChange={(e) => updateNumeroItem(idx, "numero_pedido", e.target.value)}
+                        placeholder="Nº Pedido"
+                        className="h-7 px-2 rounded border border-blue-300 dark:border-blue-700 bg-blue-50/50 dark:bg-blue-950/20 text-xs font-mono font-bold w-24 text-blue-700 dark:text-blue-300 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                        title="Nº Pedido (alterar o número limpa automaticamente o PDF anterior)"
                       />
+                      {(Boolean(it._temOdooDistinto) ||
+                        (Boolean(it.numero_odoo) &&
+                          String(it.numero_odoo).trim() !== String(it.numero_pedido || "").trim())) && (
+                          <input
+                            type="text"
+                            value={it.numero_odoo || ""}
+                            onChange={(e) => updateNumeroItem(idx, "numero_odoo", e.target.value)}
+                            placeholder="Nº Odoo"
+                            className="h-7 px-2 rounded border border-indigo-300 dark:border-indigo-700 bg-indigo-50/50 dark:bg-indigo-950/20 text-xs font-mono font-bold w-24 text-indigo-700 dark:text-indigo-300 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                            title="Nº Odoo (alterar o número limpa automaticamente o PDF anterior)"
+                          />
+                        )}
                       <input
                         type="text"
                         value={it.cliente || ""}

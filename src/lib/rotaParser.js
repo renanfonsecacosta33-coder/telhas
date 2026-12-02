@@ -59,48 +59,17 @@ Para CADA linha:
 
 Seja rigoroso e preciso em cada número de pedido, número do Odoo e em cada observação.`;
 
-export async function parseRotaImage(imageUrl, filialAtiva = null) {
-  const res = await base44.integrations.Core.InvokeLLM({
-    prompt: PROMPT,
-    file_urls: [imageUrl],
-    response_json_schema: SCHEMA,
-    // Modelo de visão rápido: leitura do manifesto em poucos segundos.
-    model: "gemini_3_flash",
-  });
+export function normalizarItensRotaExtraidos(rawItens = [], mapaBarracoes = {}, tituloTexto = "") {
+  return (Array.isArray(rawItens) ? rawItens : []).map((item) => {
+    const rawNumPedido = String(item.numero_pedido || "").trim();
+    const rawNumOdoo = String(item.numero_odoo || "").trim();
+    const numOdooValido = rawNumOdoo && rawNumOdoo.toUpperCase() !== "NT" ? rawNumOdoo : "";
 
-  const rawItens = res.itens || [];
+    const chavePed = limparNumeroPedido(rawNumPedido);
+    const chaveOdoo = numOdooValido ? limparNumeroPedido(numOdooValido) : "";
 
-  // Extrai motorista do título se não veio no campo motorista_nome
-  let motoristaNome = (res.motorista_nome || "").trim();
-  if (!motoristaNome && res.titulo && res.titulo.includes("-")) {
-    const partes = res.titulo.split("-");
-    const possivel = partes[partes.length - 1].trim();
-    if (possivel && !possivel.toLowerCase().includes("rota")) {
-      motoristaNome = possivel;
-    }
-  }
-
-  const numeros = rawItens
-    .flatMap((i) => [i.numero_pedido, (i.numero_odoo && String(i.numero_odoo).trim().toUpperCase() !== "NT") ? i.numero_odoo : null])
-    .filter(Boolean);
-
-  let mapaBarracoes = {};
-  if (numeros.length) {
-    try {
-      mapaBarracoes = await investigarBarracoesParaPedidos(numeros, filialAtiva);
-    } catch (e) {
-      console.error("[parseRotaImage] Erro ao investigar barracões:", e);
-    }
-  }
-
-  const itens = rawItens.map((item) => {
-    const chavePed = limparNumeroPedido(item.numero_pedido);
-    const chaveOdoo = (item.numero_odoo && String(item.numero_odoo).trim().toUpperCase() !== "NT")
-      ? limparNumeroPedido(item.numero_odoo)
-      : null;
-
-    let info = (chaveOdoo && mapaBarracoes[chaveOdoo]) || (chavePed && mapaBarracoes[chavePed]);
-    if (!info && item.cliente) {
+    let info = (chaveOdoo && mapaBarracoes[chaveOdoo]) || (chavePed && mapaBarracoes[chavePed]) || null;
+    if (!info && !chaveOdoo && !chavePed && item.cliente) {
       const cNomeNorm = String(item.cliente).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
       if (cNomeNorm.length >= 4) {
         for (const v of Object.values(mapaBarracoes)) {
@@ -115,8 +84,7 @@ export async function parseRotaImage(imageUrl, filialAtiva = null) {
 
     // Inferência inteligente usando a coluna Observação da linha e o título da rota
     const obsTexto = (item.observacao || "").trim();
-    const tituloTexto = (res.titulo || "").trim();
-    const textoAnalise = (obsTexto + " " + tituloTexto).toLowerCase();
+    const textoAnalise = (obsTexto + " " + (tituloTexto || "").trim()).toLowerCase();
 
     const temCDObs = /(corte|dobra|chaparia|ch+a+p+a|chpa|slitter|perfil|barra|tubo|cantoneira|\b\d+([,\.]\d+)?\s*kg\b)/i.test(textoAnalise);
     const temTelhasObs = /(telha|sandu[ií]|eps|isopor|manta|cumeeir|ondulad|coloni|bandej|bobinin|bobina|fita|desbobin|calha|rufo|pingadeir|perfiladeir)/i.test(textoAnalise);
@@ -154,17 +122,57 @@ export async function parseRotaImage(imageUrl, filialAtiva = null) {
       }
     }
 
-    const numPrincipal = item.numero_pedido || item.numero_odoo || "";
+    // Preserva numero_odoo real quando distinto de numero_pedido (sem descartar)
+    const numPedidoFinal = rawNumPedido || numOdooValido || "";
+    const numOdooFinal = rawNumOdoo || numPedidoFinal;
+
     return {
       ...item,
-      numero_pedido: numPrincipal,
-      numero_odoo: numPrincipal,
+      numero_pedido: numPedidoFinal,
+      numero_odoo: numOdooFinal,
       departamentos: deps.length ? deps : ["expedicao"],
       barracao_sugerido: barracaoSugerido,
       barracao_label: barracaoLabel,
       status_producao: statusProducao,
     };
   });
+}
+
+export async function parseRotaImage(imageUrl, filialAtiva = null) {
+  const res = await base44.integrations.Core.InvokeLLM({
+    prompt: PROMPT,
+    file_urls: [imageUrl],
+    response_json_schema: SCHEMA,
+    // Modelo de visão rápido: leitura do manifesto em poucos segundos.
+    model: "gemini_3_flash",
+  });
+
+  const rawItens = res.itens || [];
+
+  // Extrai motorista do título se não veio no campo motorista_nome
+  let motoristaNome = (res.motorista_nome || "").trim();
+  if (!motoristaNome && res.titulo && res.titulo.includes("-")) {
+    const partes = res.titulo.split("-");
+    const possivel = partes[partes.length - 1].trim();
+    if (possivel && !possivel.toLowerCase().includes("rota")) {
+      motoristaNome = possivel;
+    }
+  }
+
+  const numeros = rawItens
+    .flatMap((i) => [i.numero_pedido, (i.numero_odoo && String(i.numero_odoo).trim().toUpperCase() !== "NT") ? i.numero_odoo : null])
+    .filter(Boolean);
+
+  let mapaBarracoes = {};
+  if (numeros.length) {
+    try {
+      mapaBarracoes = await investigarBarracoesParaPedidos(numeros, filialAtiva);
+    } catch (e) {
+      console.error("[parseRotaImage] Erro ao investigar barracões:", e);
+    }
+  }
+
+  const itens = normalizarItensRotaExtraidos(rawItens, mapaBarracoes, res.titulo || "");
 
   return {
     ...res,

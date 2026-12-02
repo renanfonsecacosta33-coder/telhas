@@ -3,7 +3,7 @@ import { base44 } from "@/api/base44Client";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { format, addDays, isToday, isTomorrow, isSameDay, parseISO } from "date-fns";
+import { format, isToday, isTomorrow, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Link } from "react-router-dom";
 import {
@@ -15,17 +15,16 @@ import {
   Calendar as CalendarIcon,
   Camera,
   Search,
-  Filter,
   RefreshCw,
-  Clock,
-  Sparkles
 } from "lucide-react";
 import { useFilial } from "@/contexts/FilialContext";
 import NovaCargaDialog from "@/components/logistica/NovaCargaDialog";
 import VisualizadorRotaFoco from "@/components/logistica/VisualizadorRotaFoco";
 import CalendarioEntregas from "@/components/logistica/CalendarioEntregas";
+import { useRealtimeLogisticaPdfs } from "@/lib/pedidoPdfHelper";
 
 export default function Logistica({ mode = "montagem", defaultTab = "todos" }) {
+  useRealtimeLogisticaPdfs();
   const isDespacho = mode === "despacho";
   const { filialAtiva } = useFilial();
   const [dialogCarga, setDialogCarga] = useState(false);

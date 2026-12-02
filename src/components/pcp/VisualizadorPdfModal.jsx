@@ -1,8 +1,8 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog';
@@ -14,13 +14,18 @@ import {
   Download,
   Upload,
   RefreshCw,
-  AlertCircle,
-  CheckCircle2,
-  X,
   FileUp
 } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import { toast } from 'react-hot-toast';
+import {
+  atualizarPedidosOdooComPdf,
+  ehUrlPdfValida,
+  normalizarPedidoPdf,
+  upsertPedidoPdf,
+  useMapaPedidosPdf,
+  validarArquivoPdfLocal,
+} from '@/lib/pedidoPdfHelper';
 
 export default function VisualizadorPdfModal({
   open,
@@ -33,9 +38,11 @@ export default function VisualizadorPdfModal({
   const [uploading, setUploading] = useState(false);
   const [urlAtual, setUrlAtual] = useState(null);
   const fileInputRef = useRef(null);
+  const queryClient = useQueryClient();
 
   // Determina número do pedido e cliente
   const numeroPedido = numeroPedidoProp || pedido?.numero_pedido || pedido?.numero || '';
+  const numeroCanonico = normalizarPedidoPdf(numeroPedido);
   const clienteNome = pedido?.cliente_nome || pedido?.cliente || '';
   const ofsList = useMemo(() => {
     if (Array.isArray(pedido?.ofs)) return pedido.ofs;
@@ -43,40 +50,52 @@ export default function VisualizadorPdfModal({
     return [];
   }, [pedido]);
 
-  // Busca a URL do PDF (prop explícita > pedido > alguma OF do grupo > anexo em pdf)
-  const pdfUrl = useMemo(() => {
-    if (urlAtual) return urlAtual;
-    if (pdfUrlProp) return pdfUrlProp;
-    if (pedido?.pdf_pedido_url) return pedido.pdf_pedido_url;
-    if (pedido?.pdf_url) return pedido.pdf_url;
-    
-    // Procura em OFs filhas caso seja um grupo
-    const ofComPdf = ofsList.find(o => o?.pdf_pedido_url || o?.pdf_url);
-    if (ofComPdf?.pdf_pedido_url) return ofComPdf.pdf_pedido_url;
-    if (ofComPdf?.pdf_url) return ofComPdf.pdf_url;
+  // Limpa override local ao trocar de pedido ou fechar modal
+  useEffect(() => {
+    setUrlAtual(null);
+  }, [numeroPedido, open]);
 
-    // Checa anexos que sejam explicitamente PDF
-    const ehPdf = (u) => typeof u === 'string' && (u.toLowerCase().includes('.pdf') || u.toLowerCase().startsWith('data:application/pdf'));
-    for (let i = 1; i <= 10; i++) {
-      const anexo = pedido?.[`anexo_${i}_url`];
-      if (ehPdf(anexo)) return anexo;
-    }
+  // Lê da entidade dedicada PedidoPdf (fonte única de verdade)
+  const pedidosConsulta = useMemo(
+    () => (open && numeroCanonico ? [numeroCanonico] : []),
+    [open, numeroCanonico]
+  );
+  const { mapaPedidoPdf } = useMapaPedidosPdf(pedidosConsulta);
+
+  // Busca a URL oficial do PDF (upload nesta sessão > PedidoPdf [fonte única] > prop > pedido/OFs).
+  // NUNCA faz fallback para croquis em anexo_1..10.
+  const pdfUrl = useMemo(() => {
+    if (ehUrlPdfValida(urlAtual)) return urlAtual.trim();
+
+    const regPdf = numeroCanonico ? mapaPedidoPdf?.[numeroCanonico] : null;
+    if (ehUrlPdfValida(regPdf?.pdf_url)) return regPdf.pdf_url.trim();
+
+    if (ehUrlPdfValida(pdfUrlProp)) return pdfUrlProp.trim();
+
+    if (ehUrlPdfValida(pedido?.pdf_pedido_url)) return pedido.pdf_pedido_url.trim();
+
+    const ofComPdf = ofsList.find((o) => ehUrlPdfValida(o?.pdf_pedido_url));
+    if (ofComPdf?.pdf_pedido_url) return ofComPdf.pdf_pedido_url.trim();
 
     return '';
-  }, [urlAtual, pdfUrlProp, pedido, ofsList]);
+  }, [urlAtual, pdfUrlProp, numeroCanonico, mapaPedidoPdf, pedido, ofsList]);
 
   const nomeArquivo = useMemo(() => {
+    const regPdf = numeroCanonico ? mapaPedidoPdf?.[numeroCanonico] : null;
+    if (regPdf?.pdf_nome) return regPdf.pdf_nome;
     if (pedido?.pdf_pedido_nome) return pedido.pdf_pedido_nome;
-    return numeroPedido ? `Pedido_${numeroPedido}.pdf` : 'Pedido.pdf';
-  }, [pedido, numeroPedido]);
+    return numeroCanonico ? `${numeroCanonico}.pdf` : numeroPedido ? `Pedido_${numeroPedido}.pdf` : 'Pedido.pdf';
+  }, [numeroCanonico, mapaPedidoPdf, pedido, numeroPedido]);
 
-  // Handler de upload manual de PDF (caso o pedido tenha vindo sem PDF do Odoo)
+  // Handler de upload manual de PDF (valida %PDF-, sincroniza em PedidoPdf e PedidoOdoo)
   const handleSelecionarArquivo = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-      toast.error('Por favor selecione um arquivo no formato PDF.');
+    const validacao = await validarArquivoPdfLocal(file);
+    if (!validacao.valido) {
+      toast.error(validacao.motivo || 'Por favor selecione um arquivo no formato PDF válido.');
+      if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
 
@@ -87,20 +106,27 @@ export default function VisualizadorPdfModal({
 
       setUrlAtual(res.file_url);
 
-      // Atualiza os registros de PedidoOdoo vinculados a este número de pedido
       if (numeroPedido) {
-        try {
-          const registros = await base44.entities.PedidoOdoo.filter({ numero_pedido: numeroPedido });
-          for (const reg of registros) {
-            await base44.entities.PedidoOdoo.update(reg.id, {
-              pdf_pedido_url: res.file_url,
-              pdf_pedido_nome: file.name
-            });
-          }
-        } catch (dbErr) {
-          console.warn('[VisualizadorPdfModal] Erro ao salvar pdf_pedido_url no PedidoOdoo:', dbErr);
-        }
+        // 1. Sincroniza na entidade dedicada PedidoPdf (fonte única de verdade)
+        await upsertPedidoPdf({
+          numeroPedido,
+          pdfUrl: res.file_url,
+          pdfNome: file.name,
+          tamanhoBytes: file.size,
+          origem: 'manual',
+        });
+
+        // 2. Atualiza todos os registros PedidoOdoo correspondentes por match estrito
+        await atualizarPedidosOdooComPdf({
+          numeroPedido,
+          pdfUrl: res.file_url,
+          pdfNome: file.name,
+        });
       }
+
+      queryClient.invalidateQueries({ queryKey: ['pedidos-pdf'] });
+      queryClient.invalidateQueries({ queryKey: ['pedidos-odoo'] });
+      queryClient.invalidateQueries({ queryKey: ['rotas-entrega'] });
 
       toast.success('PDF do pedido anexado com sucesso!');
       onPdfUploaded?.(res.file_url, file.name);

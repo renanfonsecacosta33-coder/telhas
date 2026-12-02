@@ -67,10 +67,10 @@ function envolverEntidade(handler) {
       // e repete automaticamente se o servidor ainda pedir para aguardar.
       // Mutações (ações diretas do usuário) têm PRIORIDADE MÁXIMA (0ms de espera).
       return (...args) => {
-        const isMutacao = ["create", "update", "delete", "updateMany"].includes(metodo);
+        const isMutacao = ["create", "update", "delete", "updateMany", "upsert"].includes(metodo);
         if (metodo === "update" && args[1]) {
           sanitizarPayloadBase44(args[1]);
-        } else if (metodo === "create" && args[0]) {
+        } else if ((metodo === "create" || metodo === "upsert") && args[0]) {
           sanitizarPayloadBase44(args[0]);
         } else if (metodo === "updateMany" && args[1]) {
           sanitizarPayloadBase44(args[1]);
