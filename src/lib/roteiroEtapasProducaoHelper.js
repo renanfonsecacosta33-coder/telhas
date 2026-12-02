@@ -4,6 +4,7 @@ import { detectarMaquinaTelha, getItens, classGrupo } from "@/lib/pedidoOdooHelp
 import { opDaMesmaOf } from "@/lib/opVinculoSeguro";
 import { normalizarNumeroPedido } from "@/lib/normalizacaoPedidoHelper";
 import { toast } from "sonner";
+import { anexarLogAuditoriaPcp, obterLoginUsuarioAtual } from "@/lib/auditoriaHistoricoPcpHelper";
 
 /**
  * Normaliza textos e modelos para comparação precisa
@@ -481,12 +482,24 @@ export async function processarConclusaoEtapas({
     // CASO A: TODAS AS ETAPAS FORAM CONCLUÍDAS (100% FINALIZADO)
     // ─────────────────────────────────────────────────────────────
     if (todasConcluidas) {
+      const agoraIso = new Date().toISOString();
+      const { label: loginReal } = await obterLoginUsuarioAtual(null, usuario);
+      const origemEtapas = "Roteiro de Etapas (PCP)";
       await base44.entities.PedidoOdoo.update(pedido.id, {
         status_pcp: "concluido",
         percentual_concluido: 100,
         onde_esta: "Expedição / Concluído",
-        data_conclusao: todayIso,
-        etapas_concluidas_json: JSON.stringify(etapas)
+        data_conclusao: agoraIso,
+        finalizado_por: loginReal,
+        finalizado_origem: origemEtapas,
+        etapas_concluidas_json: JSON.stringify(etapas),
+        historico_log: anexarLogAuditoriaPcp(pedido.historico_log, {
+          data: agoraIso,
+          acao: "conclusao_manual_pcp",
+          usuario: loginReal,
+          origem: origemEtapas,
+          detalhes: "Todas as etapas industriais concluídas em 100% pelo roteiro de etapas.",
+        }),
       });
 
       // Finaliza OPs locais em todas as máquinas

@@ -5,6 +5,7 @@ import { useToast } from "@/components/ui/use-toast";
 import {
   getMaquinasState, maquinaAtual, persistirMaquinas, notificarStatus
 } from "@/lib/biNotificador";
+import { anexarLogAuditoriaPcp, obterLoginUsuarioAtual } from "@/lib/auditoriaHistoricoPcpHelper";
 
 /**
  * Sequência de máquinas C&D no card do Galpão:
@@ -76,11 +77,24 @@ export default function MaquinaSequenceCD({ pedido, operadorNome = "", onAtualiz
 
       // Se todas concluídas → evento concluido + status_pcp
       if (novoArr.every((m) => m.status === "concluido")) {
+        const { label: loginReal } = await obterLoginUsuarioAtual(null, atual.operador);
+        const origem = `Máquina ${atual.nome}`;
         const finalizado = await base44.entities.PedidoOdoo.update(pedido.id, {
-          status_pcp: "concluido", percentual_concluido: 100
+          status_pcp: "concluido",
+          percentual_concluido: 100,
+          data_conclusao: now,
+          finalizado_por: loginReal,
+          finalizado_origem: origem,
+          historico_log: anexarLogAuditoriaPcp(upd?.historico_log || pedido.historico_log, {
+            data: now,
+            acao: "conclusao_maquina",
+            usuario: loginReal,
+            origem,
+            detalhes: `Pedido concluído 100% ao finalizar máquina ${atual.nome}.`,
+          }),
         });
         onAtualizado?.(finalizado);
-        await notificarStatus(finalizado, "concluido", { status_novo: "concluido" });
+        await notificarStatus(finalizado, "concluido", { status_novo: "concluido", usuario: loginReal });
         toast({
           title: "✅ Pedido concluído!",
           description: `#${pedido.numero_pedido} — todas as máquinas finalizadas.`,

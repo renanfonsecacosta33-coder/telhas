@@ -15,29 +15,25 @@ import {
   Factory,
   Clock,
   User,
-  AlertTriangle,
   Flame,
   Truck,
   CheckCircle2,
   Calendar,
   Layers,
-  MessageSquare
+  MessageSquare,
+  ShieldCheck
 } from "lucide-react";
-import { format } from "date-fns";
-import { ptBR } from "date-fns/locale";
+import {
+  formatarDataHoraBrasilia,
+  timestampOrdenacao,
+} from "@/lib/auditoriaHistoricoPcpHelper";
 
-/**
- * Formata data ISO para exibição amigável em português
- */
-function formatarDataHoraSegura(dataStr) {
-  if (!dataStr) return "Data não registrada";
-  try {
-    const d = new Date(dataStr);
-    if (isNaN(d.getTime())) return String(dataStr);
-    return format(d, "dd/MM/yyyy 'às' HH:mm", { locale: ptBR });
-  } catch {
-    return String(dataStr);
-  }
+function rotuloConclusaoPorAcao(acao, origem = "") {
+  const a = String(acao || "").toLowerCase();
+  if (a.includes("manual_pcp")) return "Pedido Concluído 100% (Manual no PCP)";
+  if (a.includes("automatica")) return "Pedido Concluído 100% (Conciliação Automática)";
+  if (a.includes("maquina")) return origem ? `Pedido Concluído 100% (${origem})` : "Pedido Concluído 100% (Chão de Fábrica)";
+  return "Pedido Concluído 100%";
 }
 
 export default function HistoricoMovimentacaoDialog({
@@ -85,8 +81,9 @@ export default function HistoricoMovimentacaoDialog({
               id: chaveUnica,
               tipo: "transferencia",
               titulo: "Transferência de Central PCP",
-              data: t.data,
-              usuario: t.usuario || "PCP",
+              data: t.data || null,
+              usuario: t.usuario || "Usuário não registrado",
+              origem: "Central PCP",
               de: t.de,
               para: t.para,
               motivo: t.motivo || "Transferência de fábrica solicitada pelo PCP",
@@ -104,10 +101,10 @@ export default function HistoricoMovimentacaoDialog({
         if (!transferenciasSet.has(chaveLegada)) {
           transferenciasSet.add(chaveLegada);
           const tLegada = {
-            data: ofItem.data_transferencia || ofItem.updated_date || ofItem.created_date,
+            data: ofItem.data_transferencia || null,
             de: ofItem.unidade_transferida_de,
             para: ofItem.unidade || unidadeAtual,
-            usuario: ofItem.usuario_transferencia || "PCP",
+            usuario: ofItem.usuario_transferencia || "Registro legado (sem login salvo)",
             motivo: ofItem.motivo_transferencia || "Transferência de central registrada no sistema"
           };
           listaTransferencias.push(tLegada);
@@ -117,6 +114,7 @@ export default function HistoricoMovimentacaoDialog({
             titulo: "Transferência de Central PCP",
             data: tLegada.data,
             usuario: tLegada.usuario,
+            origem: "Central PCP",
             de: tLegada.de,
             para: tLegada.para,
             motivo: tLegada.motivo,
@@ -125,40 +123,65 @@ export default function HistoricoMovimentacaoDialog({
         }
       }
 
-      // 2. Extrai histórico geral de logs do PCP (distribuições, prioridades, exclusões)
+      // 2. Extrai histórico geral de logs estruturados do PCP e das máquinas
+      let temLogConclusaoNestaOf = false;
       try {
         const logs = typeof ofItem.historico_log === "string"
           ? JSON.parse(ofItem.historico_log || "[]")
           : (Array.isArray(ofItem.historico_log) ? ofItem.historico_log : []);
 
         logs.forEach((log, idx) => {
-          const chaveLog = `${log.data}_${log.acao}_${idx}`;
+          const chaveLog = `${ofItem.id}_${log.data}_${log.acao}_${idx}`;
           // Se for log de transferência e já adicionamos acima, evita duplicação
           if (log.acao === "transferencia_unidade_item" || log.acao === "transferencia") return;
 
+          const acaoStr = String(log.acao || "").toLowerCase();
           let tipo = "info";
           let titulo = "Evento do PCP";
-          if (log.acao?.includes("prioridade") || log.acao?.includes("retira") || log.acao?.includes("rota")) {
+          let origem = log.origem || "";
+
+          if (acaoStr.includes("conclusao") || acaoStr === "finalizado_100" || acaoStr === "pedido_concluido") {
+            tipo = "conclusao";
+            temLogConclusaoNestaOf = true;
+            if (!origem) {
+              origem = acaoStr.includes("automatica")
+                ? "Conciliação Automática"
+                : acaoStr.includes("maquina")
+                ? "Chão de Fábrica"
+                : "Central PCP (100%)";
+            }
+            titulo = rotuloConclusaoPorAcao(acaoStr, origem);
+          } else if (acaoStr.includes("prioridade") || acaoStr.includes("retira") || acaoStr.includes("rota")) {
             tipo = "prioridade";
-            titulo = log.acao?.includes("retira")
+            if (!origem) origem = "Central PCP";
+            titulo = acaoStr.includes("removida")
+              ? "Prioridade Removida (Fila Normal)"
+              : acaoStr.includes("retira")
               ? "⚡🚨 CLIENTE RETIRA AGORA (Balcão)"
-              : log.acao?.includes("rota")
+              : acaoStr.includes("rota")
               ? "🚚 Carga de Rota de Entrega"
               : "🔥 Alteração de Prioridade (PCP)";
-          } else if (log.acao?.includes("entregue") || log.acao?.includes("entrega")) {
+          } else if (acaoStr.includes("entregue") || acaoStr.includes("entrega")) {
             tipo = "entregue";
-            titulo = "🔒📦 Pedido Entregue ao Cliente / Transportadora";
-          } else if (log.acao?.includes("distribuicao")) {
+            if (!origem) origem = "Central PCP";
+            titulo = acaoStr.includes("revertida")
+              ? "🔓 Entrega Revertida para Concluídos"
+              : "🔒📦 Pedido Entregue ao Cliente / Transportadora";
+          } else if (acaoStr.includes("distribuicao")) {
             tipo = "distribuicao";
+            if (!origem) origem = "Central PCP";
             titulo = "Distribuição para Máquinas";
-          } else if (log.acao?.includes("chegada")) {
+          } else if (acaoStr.includes("chegada")) {
             tipo = "chegada";
+            if (!origem) origem = "Integração Odoo";
             titulo = "Chegada na Central PCP";
-          } else if (log.acao?.includes("devolucao")) {
+          } else if (acaoStr.includes("devolucao")) {
             tipo = "devolucao";
+            if (!origem) origem = "Central PCP";
             titulo = "Devolução à Mesa do PCP";
-          } else if (log.acao?.includes("etapa")) {
+          } else if (acaoStr.includes("etapa")) {
             tipo = "etapa";
+            if (!origem) origem = "Modal Etapas PCP";
             titulo = "Conclusão de Etapa de Produção";
           }
 
@@ -166,8 +189,9 @@ export default function HistoricoMovimentacaoDialog({
             id: chaveLog,
             tipo,
             titulo,
-            data: log.data,
-            usuario: log.usuario || "Sistema PCP",
+            data: log.data || null,
+            usuario: log.usuario || "Usuário não registrado",
+            origem,
             detalhes: log.detalhes || log.motivo || log.acao
           });
         });
@@ -185,25 +209,31 @@ export default function HistoricoMovimentacaoDialog({
             titulo: "Chegada no PCP (Fila de Entrada)",
             data: ofItem.data_recebimento,
             usuario: "Integração Odoo",
+            origem: "Integração Odoo",
             detalhes: `Pedido recebido e alocado na central da ${ofItem.unidade || unidadeAtual}`
           });
         }
       }
 
-      // 4. Conclusão 100%
-      if (ofItem.status_pcp === "concluido" || ofItem.percentual_concluido === 100) {
+      // 4. Conclusão 100% (apenas se não houver log estruturado de conclusão — nunca inventa horário com updated_date!)
+      if ((ofItem.status_pcp === "concluido" || ofItem.percentual_concluido === 100) && !temLogConclusaoNestaOf) {
         const chaveConclusao = `CONCLUSAO_${ofItem.id}`;
-        eventos.push({
-          id: chaveConclusao,
-          tipo: "conclusao",
-          titulo: "Pedido Concluído 100%",
-          data: ofItem.data_conclusao || ofItem.updated_date || ofItem.created_date,
-          usuario: ofItem.finalizado_por || "Fábrica / PCP",
-          detalhes: "Todas as etapas industriais foram finalizadas."
-        });
+        if (!eventos.some((ev) => ev.tipo === "conclusao")) {
+          eventos.push({
+            id: chaveConclusao,
+            tipo: "conclusao",
+            titulo: ofItem.finalizado_origem
+              ? `Pedido Concluído 100% (${ofItem.finalizado_origem})`
+              : "Pedido Concluído 100%",
+            data: ofItem.data_conclusao || null,
+            usuario: ofItem.finalizado_por || "Registro legado (sem login salvo)",
+            origem: ofItem.finalizado_origem || "Registro legado",
+            detalhes: "Todas as etapas industriais foram finalizadas."
+          });
+        }
       }
 
-      // 5. Evento de Entrega ao Cliente
+      // 5. Evento de Entrega ao Cliente (nunca inventa horário com updated_date)
       if (ofItem.entregue || ofItem.status_pcp === "entregue") {
         const chaveEntrega = `ENTREGUE_${ofItem.id}`;
         if (!eventos.some((ev) => ev.tipo === "entregue")) {
@@ -211,14 +241,15 @@ export default function HistoricoMovimentacaoDialog({
             id: chaveEntrega,
             tipo: "entregue",
             titulo: "🔒📦 Pedido Entregue ao Cliente / Transportadora",
-            data: ofItem.data_entrega_realizada || ofItem.updated_date,
-            usuario: ofItem.usuario_entrega || "PCP",
+            data: ofItem.data_entrega_realizada || null,
+            usuario: ofItem.usuario_entrega || "Registro legado (sem login salvo)",
+            origem: "Central PCP",
             detalhes: "Pedido conferido, entregue e travado permanentemente no histórico."
           });
         }
       }
 
-      // 6. Síntese de Prioridade Ativa (para pedidos legados sem log)
+      // 6. Síntese de Prioridade Ativa (para pedidos legados sem log — nunca usa updated_date!)
       const temPrioridadeAtiva = Boolean(
         ofItem.cliente_retira_agora ||
         ofItem.cliente_retira ||
@@ -239,8 +270,9 @@ export default function HistoricoMovimentacaoDialog({
             : isRota
             ? "🚚 Carga de Rota de Entrega"
             : `🔥 Prioridade P${ofItem.prioridade_nivel || 1} Urgente`,
-          data: ofItem.data_prioridade || ofItem.updated_date || ofItem.data_recebimento,
-          usuario: ofItem.usuario_prioridade || "Gestor PCP",
+          data: ofItem.data_prioridade || (isRota ? ofItem.rota_ts : null) || null,
+          usuario: ofItem.usuario_prioridade || "Registro legado (sem login salvo)",
+          origem: ofItem.usuario_prioridade ? "Central PCP" : "Registro legado",
           detalhes: isRetira
             ? "Pedido marcado para retirada imediata pelo cliente no balcão da fábrica."
             : isRota
@@ -261,8 +293,9 @@ export default function HistoricoMovimentacaoDialog({
                   id: chaveEtp,
                   tipo: "etapa",
                   titulo: `Etapa Concluída: ${etp.nome}`,
-                  data: etp.data || ofItem.updated_date,
-                  usuario: etp.operador || "Chão de Fábrica",
+                  data: etp.data || null,
+                  usuario: etp.operador || "Registro legado (sem login salvo)",
+                  origem: etp.maquina ? `Máquina ${etp.maquina}` : "Chão de Fábrica",
                   detalhes: etp.descricao || `Etapa industrial finalizada na máquina ${etp.maquina || ""}`
                 });
               }
@@ -272,10 +305,10 @@ export default function HistoricoMovimentacaoDialog({
       }
     });
 
-    // Ordena do evento mais recente para o mais antigo
+    // Ordena do evento mais recente para o mais antigo (eventos sem timestamp ficam ordenados por prioridade lógica)
     eventos.sort((a, b) => {
-      const timeA = new Date(a.data || 0).getTime();
-      const timeB = new Date(b.data || 0).getTime();
+      const timeA = timestampOrdenacao(a.data);
+      const timeB = timestampOrdenacao(b.data);
       return timeB - timeA;
     });
 
@@ -292,7 +325,7 @@ export default function HistoricoMovimentacaoDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl max-h-[88vh] flex flex-col p-0 overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-        
+
         {/* Topo do Modal */}
         <DialogHeader className="p-5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50">
           <div className="flex items-start justify-between gap-3">
@@ -311,7 +344,7 @@ export default function HistoricoMovimentacaoDialog({
                 )}
               </DialogTitle>
               <DialogDescription className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Cliente: <span className="font-semibold text-slate-700 dark:text-slate-300">{clienteNome}</span> · Vendedor: <span className="font-semibold text-slate-700 dark:text-slate-300">{vendedorNome}</span> · Filial Atual: <span className="font-bold text-blue-600 dark:text-blue-400">{unidadeAtual}</span>
+                Cliente: <span className="font-semibold text-slate-700 dark:text-slate-300">{clienteNome}</span> · Vendedor: <span className="font-semibold text-slate-700 dark:text-slate-300">{vendedorNome}</span> · Filial Atual: <span className="font-bold text-blue-600 dark:text-blue-400">{unidadeAtual}</span> · Horário de Brasília (BRT)
               </DialogDescription>
             </div>
           </div>
@@ -336,14 +369,14 @@ export default function HistoricoMovimentacaoDialog({
                 <div className="bg-white/80 dark:bg-slate-900/80 p-2.5 rounded-lg border border-sky-200/60 dark:border-sky-800/40">
                   <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-medium">Data da Entrega:</span>
                   <span className="font-bold text-slate-900 dark:text-white">
-                    {formatarDataHoraSegura(pedidoEntregue.data_entrega_realizada || pedidoEntregue.updated_date)}
+                    {formatarDataHoraBrasilia(pedidoEntregue.data_entrega_realizada)}
                   </span>
                 </div>
                 <div className="bg-white/80 dark:bg-slate-900/80 p-2.5 rounded-lg border border-sky-200/60 dark:border-sky-800/40">
                   <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-medium">Entregue por / Despachado:</span>
                   <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                     <User className="w-3.5 h-3.5 text-sky-600" />
-                    {pedidoEntregue.usuario_entrega || "Central PCP / Expedição"}
+                    {pedidoEntregue.usuario_entrega || "Registro legado (sem login salvo)"}
                   </span>
                 </div>
               </div>
@@ -373,7 +406,7 @@ export default function HistoricoMovimentacaoDialog({
                   <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-medium">Quem transferiu:</span>
                   <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                     <User className="w-3.5 h-3.5 text-blue-500" />
-                    {ultimaTransferencia.usuario || "Operador do PCP"}
+                    {ultimaTransferencia.usuario || "Registro legado (sem login salvo)"}
                   </span>
                 </div>
               </div>
@@ -387,7 +420,7 @@ export default function HistoricoMovimentacaoDialog({
                   "{ultimaTransferencia.motivo || "Transferência de item realizada pelo PCP sem justificativa descrita."}"
                 </p>
                 <span className="text-[10.5px] text-slate-400 dark:text-slate-500 block mt-1">
-                  Transferido em: {formatarDataHoraSegura(ultimaTransferencia.data)}
+                  Transferido em: {formatarDataHoraBrasilia(ultimaTransferencia.data)}
                 </span>
               </div>
             </div>
@@ -463,11 +496,19 @@ export default function HistoricoMovimentacaoDialog({
                       {/* Card do Evento */}
                       <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-1">
                         <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <span className={`text-[11px] font-bold px-2 py-0.5 rounded border ${badgeColor}`}>
-                            {ev.titulo}
-                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className={`text-[11px] font-bold px-2 py-0.5 rounded border ${badgeColor}`}>
+                              {ev.titulo}
+                            </span>
+                            {ev.origem && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded border border-slate-300/80 dark:border-slate-700 bg-white/80 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 inline-flex items-center gap-1">
+                                <ShieldCheck className="w-2.5 h-2.5 text-blue-500" />
+                                {ev.origem}
+                              </span>
+                            )}
+                          </div>
                           <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                            {formatarDataHoraSegura(ev.data)}
+                            {formatarDataHoraBrasilia(ev.data)}
                           </span>
                         </div>
 
@@ -476,8 +517,13 @@ export default function HistoricoMovimentacaoDialog({
                         </p>
 
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 pt-0.5">
-                          <User className="w-3 h-3 text-slate-400" />
-                          <span>Responsável: <strong className="text-slate-800 dark:text-slate-200">{ev.usuario === "PCP" ? "Central PCP (Terminal)" : ev.usuario}</strong></span>
+                          <User className="w-3 h-3 text-slate-400 shrink-0" />
+                          <span>
+                            Responsável:{" "}
+                            <strong className="text-slate-800 dark:text-slate-200">
+                              {ev.usuario === "PCP" ? "Central PCP (Terminal)" : ev.usuario}
+                            </strong>
+                          </span>
                         </div>
                       </div>
                     </div>

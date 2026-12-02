@@ -5,6 +5,7 @@ import { useToast } from "@/components/ui/use-toast";
 import {
   getEtapasTelhaState, persistirEtapasTelha, notificarStatus
 } from "@/lib/biNotificador";
+import { anexarLogAuditoriaPcp, obterLoginUsuarioAtual } from "@/lib/auditoriaHistoricoPcpHelper";
 
 /**
  * Sequência de etapas das Telhas no card do Galpão:
@@ -39,11 +40,24 @@ export default function EtapasTelhaSequence({ pedido, operadorNome = "", onAtual
       });
       // Se todas concluídas → concluido
       if (novoArr.every((e) => e.status === "concluido")) {
+        const { label: loginReal } = await obterLoginUsuarioAtual(null, op);
+        const origem = `Etapas Telhas (${nomeEtapa})`;
         const finalizado = await base44.entities.PedidoOdoo.update(pedido.id, {
-          status_pcp: "concluido", percentual_concluido: 100
+          status_pcp: "concluido",
+          percentual_concluido: 100,
+          data_conclusao: now,
+          finalizado_por: loginReal,
+          finalizado_origem: origem,
+          historico_log: anexarLogAuditoriaPcp(upd?.historico_log || pedido.historico_log, {
+            data: now,
+            acao: "conclusao_maquina",
+            usuario: loginReal,
+            origem,
+            detalhes: `Pedido concluído 100% ao registrar etapa "${nomeEtapa}".`,
+          }),
         });
         onAtualizado?.(finalizado);
-        await notificarStatus(finalizado, "concluido", { status_novo: "concluido" });
+        await notificarStatus(finalizado, "concluido", { status_novo: "concluido", usuario: loginReal });
       }
       toast({
         title: `${icon} ${nomeEtapa} registrada`,

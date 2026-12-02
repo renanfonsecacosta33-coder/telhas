@@ -33,6 +33,11 @@ import ViewModeToggle from "@/components/ui/ViewModeToggle";
 import { salvarCacheLocal, obterCacheLocal } from "@/lib/offlineStorage";
 import { useFilial } from "@/contexts/FilialContext";
 import { useOffline } from "@/contexts/OfflineContext";
+import {
+  anexarLogAuditoriaPcp,
+  formatarLoginUsuario,
+  obterLoginUsuarioAtual,
+} from "@/lib/auditoriaHistoricoPcpHelper";
 import { extrairNomeUsuario } from "@/lib/usuarioLogadoHelper";
 import { FILIAIS_PCP } from "@/lib/roteamentoPCP";
 import { calcularDataPrometidaSLA, toISODate, slaDiasPorCategoria, diasUteisRestantes } from "@/lib/sla";
@@ -178,7 +183,7 @@ export default function CentralPCP() {
   const { isOnline } = useOffline();
   const filialAtiva = filialCtx?.filialAtiva || "Matriz AJL";
   const isOperador = filialCtx?.user?.role === "operador";
-  const usuarioLogadoNome = extrairNomeUsuario(filialCtx?.user);
+  const usuarioLogadoNome = formatarLoginUsuario(filialCtx?.user, extrairNomeUsuario(filialCtx?.user));
 
   const filiaisPcpExibidas = useMemo(() => {
     if (!filialCtx?.filiaisPermitidas || filialCtx.filiaisPermitidas.length === 0) {
@@ -752,6 +757,10 @@ export default function CentralPCP() {
   const confirmarFinalizar100 = async () => {
     if (!finalizarPendentes?.length) return;
     try {
+      const agoraIso = new Date().toISOString();
+      const { label: loginReal } = await obterLoginUsuarioAtual(filialCtx?.user);
+      const origemAcao = "Central PCP (100%)";
+
       await Promise.all(finalizarPendentes.map(async (pedido) => {
         const itens = parseItensPedido(pedido.itens_json).map(i => ({
           ...i,
@@ -765,10 +774,22 @@ export default function CentralPCP() {
           pedido.tipo_prioridade || (pedido.is_rota ? "ROTA" : pedido.cliente_retira_agora ? "RETIRA_AGORA" : null)
         );
 
+        const historicoAtualizado = anexarLogAuditoriaPcp(pedido.historico_log, {
+          data: agoraIso,
+          acao: "conclusao_manual_pcp",
+          usuario: loginReal,
+          origem: origemAcao,
+          detalhes: "Pedido finalizado 100% manualmente pela Central PCP.",
+        });
+
         const atualizado = await base44.entities.PedidoOdoo.update(pedido.id, {
           ...(itens.length ? { itens_json: JSON.stringify(itens) } : {}),
           percentual_concluido: 100,
           status_pcp: "concluido",
+          data_conclusao: agoraIso,
+          finalizado_por: loginReal,
+          finalizado_origem: origemAcao,
+          historico_log: historicoAtualizado,
           ...(typeof nivelNum === "number" && !isNaN(nivelNum) ? { prioridade_nivel: nivelNum } : {})
         });
 
@@ -786,6 +807,7 @@ export default function CentralPCP() {
             {
               percentual_concluido: 100,
               status_novo: "concluido",
+              usuario: loginReal,
               item_nome: `Pedido #${pedido.numero_pedido}`
             }
           );
@@ -795,7 +817,7 @@ export default function CentralPCP() {
 
         // 2. Finaliza OPs locais vinculadas na fábrica (Telhas, C&D e Desbobinador)
         try {
-          await finalizarOpsDoPedido({ pedido, usuario: "Central PCP" });
+          await finalizarOpsDoPedido({ pedido, usuario: loginReal });
         } catch (opErr) {
           console.warn("[CentralPCP] Falha ao finalizar OPs locais:", opErr);
         }
@@ -1032,9 +1054,12 @@ export default function CentralPCP() {
       ? `OF marcada como ⭐ Prioridade (Prontidão: ${dataFmtAmigavel || dataDefinida}).`
       : "Prioridade removida (Fila Normal).";
 
+    const agoraIso = new Date().toISOString();
+    const { label: loginReal } = await obterLoginUsuarioAtual(filialCtx?.user);
     const novoLog = [...logExistente, {
-      data: new Date().toISOString(),
-      usuario: usuarioLogadoNome,
+      data: agoraIso,
+      usuario: loginReal,
+      origem: "Central PCP",
       acao: ativa
         ? (isRetiraAgora ? "prioridade_retira_agora" : isRota ? "prioridade_rota" : "prioridade_fabril")
         : "prioridade_removida",
@@ -1059,6 +1084,8 @@ export default function CentralPCP() {
             retira_agora: isRetiraAgora,
             is_rota: isRota,
             rota: isRota,
+            data_prioridade: agoraIso,
+            usuario_prioridade: loginReal,
             data_programada_pcp: dataDefinida,
             data_carregamento_rota: isRota ? dataDefinida : null,
             data_prontidao: isPrioridade ? dataDefinida : null,
@@ -1083,11 +1110,13 @@ export default function CentralPCP() {
         retira_agora: isRetiraAgora,
         is_rota: isRota,
         rota: isRota,
+        data_prioridade: agoraIso,
+        usuario_prioridade: loginReal,
         data_programada_pcp: dataDefinida,
         data_carregamento_rota: isRota ? dataDefinida : null,
         data_prontidao: isPrioridade ? dataDefinida : null,
         ...(dataDefinida ? { data_entrega: dataDefinida, data_previsao_fabrica: dataDefinida } : {}),
-        ...(isRota ? { rota_ts: new Date().toISOString() } : {}),
+        ...(isRota ? { rota_ts: agoraIso } : {}),
         historico_log: JSON.stringify(novoLog)
       };
 
@@ -1217,18 +1246,15 @@ export default function CentralPCP() {
 
     // 1. Atualização Otimista Imediata no Cache do React Query
     const snapshotAnterior = queryClient.getQueryData(filaPcp.queryKey);
+    const agoraGrupoIso = new Date().toISOString();
+    const { label: loginRealGrupo } = await obterLoginUsuarioAtual(filialCtx?.user);
+    const acaoGrupo = ativa
+      ? (isRetiraAgora ? "prioridade_grupo_retira_agora" : isRota ? "prioridade_grupo_rota" : "prioridade_grupo_fabril")
+      : "prioridade_grupo_removida";
+
     queryClient.setQueryData(filaPcp.queryKey, (antigos = []) => {
       return antigos.map((p) => {
         if (ofIdsSet.has(p.id)) {
-          const logExistente = (() => { try { return JSON.parse(p.historico_log || "[]"); } catch { return []; } })();
-          const novoLog = [...logExistente, {
-            data: new Date().toISOString(),
-            usuario: usuarioLogadoNome,
-            acao: ativa
-              ? (isRetiraAgora ? "prioridade_grupo_retira_agora" : isRota ? "prioridade_grupo_rota" : "prioridade_grupo_fabril")
-              : "prioridade_grupo_removida",
-            detalhes: descr
-          }];
           return {
             ...p,
             prioridade: ativa,
@@ -1242,11 +1268,19 @@ export default function CentralPCP() {
             retira_agora: isRetiraAgora,
             is_rota: isRota,
             rota: isRota,
+            data_prioridade: agoraGrupoIso,
+            usuario_prioridade: loginRealGrupo,
             data_programada_pcp: dataDefinida,
             data_carregamento_rota: isRota ? dataDefinida : null,
             data_prontidao: isPrioridade ? dataDefinida : null,
             ...(dataDefinida ? { data_entrega: dataDefinida, data_previsao_fabrica: dataDefinida } : {}),
-            historico_log: JSON.stringify(novoLog)
+            historico_log: anexarLogAuditoriaPcp(p.historico_log, {
+              data: agoraGrupoIso,
+              usuario: loginRealGrupo,
+              origem: "Central PCP",
+              acao: acaoGrupo,
+              detalhes: descr,
+            })
           };
         }
         return p;
@@ -1266,11 +1300,13 @@ export default function CentralPCP() {
         retira_agora: isRetiraAgora,
         is_rota: isRota,
         rota: isRota,
+        data_prioridade: agoraGrupoIso,
+        usuario_prioridade: loginRealGrupo,
         data_programada_pcp: dataDefinida,
         data_carregamento_rota: isRota ? dataDefinida : null,
         data_prontidao: isPrioridade ? dataDefinida : null,
         ...(dataDefinida ? { data_entrega: dataDefinida, data_previsao_fabrica: dataDefinida } : {}),
-        ...(isRota ? { rota_ts: new Date().toISOString() } : {})
+        ...(isRota ? { rota_ts: agoraGrupoIso } : {})
       };
 
       // 2. Atualiza todas as OFs do pedido de UMA SÓ VEZ com updateMany no PedidoOdoo
@@ -1281,13 +1317,35 @@ export default function CentralPCP() {
             { $set: payloadUpdate }
           )
         );
+        // Persiste o evento de prioridade no historico_log da OF principal do pedido
+        const ofPrincipal = ofs[0];
+        if (ofPrincipal?.id) {
+          await base44.entities.PedidoOdoo.update(ofPrincipal.id, {
+            historico_log: anexarLogAuditoriaPcp(ofPrincipal.historico_log, {
+              data: agoraGrupoIso,
+              usuario: loginRealGrupo,
+              origem: "Central PCP",
+              acao: acaoGrupo,
+              detalhes: descr,
+            }),
+          }).catch(() => {});
+        }
       } else {
         // Fallback sequencial com espaçamento seguro de 350ms apenas se não houver numero_pedido
         for (let i = 0; i < ofs.length; i++) {
           const ofItem = ofs[i];
           if (i > 0) await new Promise((r) => setTimeout(r, 350));
           await executarComRetryRateLimit(() =>
-            base44.entities.PedidoOdoo.update(ofItem.id, payloadUpdate)
+            base44.entities.PedidoOdoo.update(ofItem.id, {
+              ...payloadUpdate,
+              historico_log: anexarLogAuditoriaPcp(ofItem.historico_log, {
+                data: agoraGrupoIso,
+                usuario: loginRealGrupo,
+                origem: "Central PCP",
+                acao: acaoGrupo,
+                detalhes: descr,
+              }),
+            })
           );
         }
       }
@@ -1410,6 +1468,8 @@ export default function CentralPCP() {
     toast({ title: `Atualizando status de ${lista.length} ordem(ns)...` });
 
     try {
+      const agoraLoteIso = new Date().toISOString();
+      const { label: loginRealLote } = await obterLoginUsuarioAtual(filialCtx?.user);
       const payloadLote = {
         prioridade: ativa,
         prioridade_nivel: nivelNumerico,
@@ -1422,7 +1482,9 @@ export default function CentralPCP() {
         retira_agora: isRetiraAgora,
         is_rota: isRota,
         rota: isRota,
-        ...(isRota ? { rota_ts: new Date().toISOString() } : {})
+        data_prioridade: agoraLoteIso,
+        usuario_prioridade: loginRealLote,
+        ...(isRota ? { rota_ts: agoraLoteIso } : {})
       };
 
       // 2. Atualiza por Pedido em lote com updateMany no PedidoOdoo

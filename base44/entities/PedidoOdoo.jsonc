@@ -248,7 +248,35 @@
     },
     "historico_log": {
       "type": "string",
-      "description": "JSON text com log de auditoria [{data, usuario, acao, detalhes}]"
+      "description": "JSON text com log de auditoria [{data, usuario, origem, acao, detalhes}]"
+    },
+    "data_conclusao": {
+      "type": "string",
+      "description": "Timestamp ISO UTC (com Z) de quando o pedido foi concluído 100%"
+    },
+    "finalizado_por": {
+      "type": "string",
+      "description": "Login real (Nome Completo (email)) de quem finalizou o pedido"
+    },
+    "finalizado_origem": {
+      "type": "string",
+      "description": "Origem exata da finalização (ex: Central PCP (100%), Máquina TP - 40, Conciliação Automática)"
+    },
+    "data_prioridade": {
+      "type": "string",
+      "description": "Timestamp ISO UTC (com Z) da última alteração de prioridade/retira/rota"
+    },
+    "usuario_prioridade": {
+      "type": "string",
+      "description": "Login real (Nome Completo (email)) de quem definiu a prioridade/retira/rota"
+    },
+    "data_entrega_realizada": {
+      "type": "string",
+      "description": "Timestamp ISO UTC (com Z) de quando o pedido foi marcado como entregue"
+    },
+    "usuario_entrega": {
+      "type": "string",
+      "description": "Login real (Nome Completo (email)) de quem marcou o pedido como entregue"
     },
     "local_armazenagem": {
       "type": "string",

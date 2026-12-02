@@ -12,30 +12,32 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   CheckCircle2,
-  Clock,
   Layers,
   ArrowRight,
   Factory,
   Check,
-  AlertCircle,
   Loader2,
   Sparkles,
   Scissors,
-  Copy
+  Copy,
+  ShieldCheck
 } from "lucide-react";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
+import { useFilial } from "@/contexts/FilialContext";
 import {
-  identificarRoteiroDoPedido,
-  processarConclusaoEtapas
-} from "@/lib/roteiroEtapasProducaoHelper";
+  anexarLogAuditoriaPcp,
+  formatarLoginUsuario,
+  obterLoginUsuarioAtual,
+} from "@/lib/auditoriaHistoricoPcpHelper";
+import { identificarRoteiroDoPedido } from "@/lib/roteiroEtapasProducaoHelper";
 import { finalizarOpsDoPedido } from "@/lib/conciliacaoPcpMaquinasHelper";
 import { notificarStatus } from "@/lib/biNotificador";
 import { normalizarPrioridadeNivelNumerico } from "@/lib/prioridadeHelper";
 import { getItens } from "@/lib/pedidoOdooHelper";
 import { opDaMesmaOf } from "@/lib/opVinculoSeguro";
-import { normalizarChaveMaquinaCD, ehMesmaMaquinaCD } from "@/lib/roteamentoCorteDobraHelper";
+import { normalizarChaveMaquinaCD } from "@/lib/roteamentoCorteDobraHelper";
 
 /**
  * Dialog interativo para seleção dinâmica e finalização individual de etapas de produção
@@ -51,7 +53,26 @@ export default function ModalFinalizarEtapasCalendario({
   usuario = "Central PCP"
 }) {
   const queryClient = useQueryClient();
+  const filialCtx = useFilial();
   const [salvando, setSalvando] = useState(false);
+  const [motivoBaixaManual, setMotivoBaixaManual] = useState("");
+  const [loginAutenticado, setLoginAutenticado] = useState(() =>
+    formatarLoginUsuario(filialCtx?.user, "")
+  );
+
+  useEffect(() => {
+    if (!open) {
+      setMotivoBaixaManual("");
+      return;
+    }
+    let ativo = true;
+    obterLoginUsuarioAtual(filialCtx?.user).then(({ label }) => {
+      if (ativo && label) setLoginAutenticado(label);
+    });
+    return () => {
+      ativo = false;
+    };
+  }, [open, filialCtx?.user]);
 
   // Lista de OFs a serem gerenciadas (OF única ou todas do grupo)
   const listaOfs = useMemo(() => {
@@ -289,11 +310,14 @@ export default function ModalFinalizarEtapasCalendario({
     setSalvando(true);
 
     try {
-      const todayIso = new Date().toISOString().slice(0, 10);
+      const agoraIso = new Date().toISOString();
+      const agoraLocal = new Date();
+      const todayIso = `${agoraLocal.getFullYear()}-${String(agoraLocal.getMonth() + 1).padStart(2, "0")}-${String(agoraLocal.getDate()).padStart(2, "0")}`;
+      const { label: loginReal } = await obterLoginUsuarioAtual(filialCtx?.user || null, usuario);
+      const motivoLimpo = motivoBaixaManual.trim();
       const numPed = pedido.numero_pedido || pedido.id;
 
       // Itera por cada OF da lista para salvar as etapas configuradas
-      let totalConcluidasGeral = 0;
       let totalOfsConcluidas = 0;
 
       for (const ofItem of listaOfs) {
@@ -321,12 +345,28 @@ export default function ModalFinalizarEtapasCalendario({
             targetPed.tipo_prioridade || (targetPed.is_rota ? "ROTA" : targetPed.cliente_retira_agora ? "RETIRA_AGORA" : null)
           );
 
+          const origemAcao = "Central PCP (100%)";
+          const detalhesConclusao = motivoLimpo
+            ? `Pedido concluído 100% manualmente pela Central PCP. Motivo: ${motivoLimpo}`
+            : "Pedido concluído 100% manualmente pela Central PCP.";
+
+          const historicoNovo = anexarLogAuditoriaPcp(targetPed.historico_log, {
+            data: agoraIso,
+            acao: "conclusao_manual_pcp",
+            usuario: loginReal,
+            origem: origemAcao,
+            detalhes: detalhesConclusao,
+          });
+
           if (targetId) {
             await base44.entities.PedidoOdoo.update(targetId, {
               status_pcp: "concluido",
               percentual_concluido: 100,
               onde_esta: "Expedição / Concluído",
-              data_conclusao: todayIso,
+              data_conclusao: agoraIso,
+              finalizado_por: loginReal,
+              finalizado_origem: origemAcao,
+              historico_log: historicoNovo,
               ...(typeof nivelNum === "number" && !isNaN(nivelNum) ? { prioridade_nivel: nivelNum } : {}),
               etapas_concluidas_json: JSON.stringify(etapasOf),
               ...(itensOf.length ? { itens_json: JSON.stringify(itensOf) } : {})
@@ -335,7 +375,7 @@ export default function ModalFinalizarEtapasCalendario({
 
           // Finaliza OPs locais vinculadas a esta OF
           try {
-            await finalizarOpsDoPedido({ pedido: targetPed, usuario });
+            await finalizarOpsDoPedido({ pedido: targetPed, usuario: loginReal });
           } catch (e) {
             console.warn("Falha ao finalizar OPs locais:", e);
           }
@@ -362,6 +402,13 @@ export default function ModalFinalizarEtapasCalendario({
             }));
 
             if (targetId) {
+              const histEtapa = anexarLogAuditoriaPcp(targetPed.historico_log, {
+                data: agoraIso,
+                acao: "etapa_avancada_pcp",
+                usuario: loginReal,
+                origem: "Modal Etapas PCP",
+                detalhes: `Avançado manualmente para ${ondeEstaNovo} (${novoPercentual}%).${motivoLimpo ? ` Motivo: ${motivoLimpo}` : ""}`,
+              });
               await base44.entities.PedidoOdoo.update(targetId, {
                 maquina: maquinaDestino,
                 status_pcp: "em_producao",
@@ -371,7 +418,8 @@ export default function ModalFinalizarEtapasCalendario({
                 perfilacao_concluida: isDestinoColagem || ativas.some(e => (e.id === "telha_superior" || e.id === "telha_inferior") && e.concluida),
                 bloqueado_colagem: false,
                 etapas_concluidas_json: JSON.stringify(etapasOf),
-                itens_json: JSON.stringify(itensAtualizados)
+                itens_json: JSON.stringify(itensAtualizados),
+                historico_log: histEtapa
               });
 
               // Sincronização imediata nos objetos em memória para reabertura sem delay
@@ -540,12 +588,27 @@ export default function ModalFinalizarEtapasCalendario({
       // Se todas as OFs do pedido forem concluídas, fecha o grupo principal e notifica o Odoo
       const todasDoPedido100 = totalOfsConcluidas === listaOfs.length && listaOfs.length > 0;
       if (todasDoPedido100 && pedido.id) {
-        await base44.entities.PedidoOdoo.update(pedido.id, {
-          status_pcp: "concluido",
-          percentual_concluido: 100,
-          onde_esta: "Expedição / Concluído",
-          data_conclusao: todayIso
-        }).catch(() => {});
+        const origemGrupo = "Central PCP (100%)";
+        const jaAtualizouMesmoId = listaOfs.some((o) => o?.id === pedido.id);
+        if (!jaAtualizouMesmoId) {
+          await base44.entities.PedidoOdoo.update(pedido.id, {
+            status_pcp: "concluido",
+            percentual_concluido: 100,
+            onde_esta: "Expedição / Concluído",
+            data_conclusao: agoraIso,
+            finalizado_por: loginReal,
+            finalizado_origem: origemGrupo,
+            historico_log: anexarLogAuditoriaPcp(pedido.historico_log, {
+              data: agoraIso,
+              acao: "conclusao_manual_pcp",
+              usuario: loginReal,
+              origem: origemGrupo,
+              detalhes: motivoLimpo
+                ? `Pedido concluído 100% manualmente pela Central PCP. Motivo: ${motivoLimpo}`
+                : "Pedido concluído 100% manualmente pela Central PCP.",
+            }),
+          }).catch(() => {});
+        }
 
         try {
           await notificarStatus(
@@ -558,6 +621,7 @@ export default function ModalFinalizarEtapasCalendario({
             {
               percentual_concluido: 100,
               status_novo: "concluido",
+              usuario: loginReal,
               item_nome: `Pedido #${numPed}`
             }
           );
@@ -862,6 +926,34 @@ export default function ModalFinalizarEtapasCalendario({
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
               Marcar TODAS as {listaOfs.length} OFs em 100%
             </button>
+          )}
+        </div>
+
+        {/* Banner de Auditoria (Login Automático) + Motivo opcional na baixa manual 100% */}
+        <div className="rounded-xl border border-blue-200 dark:border-blue-800/70 bg-blue-50/70 dark:bg-blue-950/30 p-2.5 space-y-2">
+          <div className="flex items-center gap-2 text-[11px] text-blue-900 dark:text-blue-200">
+            <ShieldCheck className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+            <span>
+              Esta movimentação ficará registrada automaticamente no seu login:{" "}
+              <strong className="font-extrabold">
+                {loginAutenticado || usuario || "Usuário autenticado"}
+              </strong>
+            </span>
+          </div>
+
+          {todasMarcadasOfAtiva && (
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300 mb-1">
+                Motivo / observação da baixa manual 100% (opcional)
+              </label>
+              <input
+                type="text"
+                value={motivoBaixaManual}
+                onChange={(e) => setMotivoBaixaManual(e.target.value)}
+                placeholder="Ex.: Peça já conferida no pátio / finalizada sem apontamento no tablet..."
+                className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-blue-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              />
+            </div>
           )}
         </div>
 

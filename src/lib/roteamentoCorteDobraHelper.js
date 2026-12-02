@@ -7,6 +7,7 @@ import { identificarRoteiroDoPedido } from "@/lib/roteiroEtapasProducaoHelper";
 import { finalizarOpsDoPedido } from "@/lib/conciliacaoPcpMaquinasHelper";
 import { notificarStatus } from "@/lib/biNotificador";
 import { payloadLimpo, textoOuNulo } from "@/lib/payloadLimpo";
+import { anexarLogAuditoriaPcp, obterLoginUsuarioAtual } from "@/lib/auditoriaHistoricoPcpHelper";
 
 /**
  * Normaliza qualquer variação de nome de máquina de Corte & Dobra
@@ -559,18 +560,31 @@ export async function avancarProximaEtapaRoteiroCD(ordemAtual, entidadeOrigem = 
           concluida: true
         }));
 
+        const agoraIso = new Date().toISOString();
+        const { label: loginReal } = await obterLoginUsuarioAtual(null, ordemAtual?.operador);
+        const origemMaq = ordemAtual?.maquina ? `Máquina ${ordemAtual.maquina}` : "Corte & Dobra";
+
         await base44.entities.PedidoOdoo.update(pedOdoo.id, {
           status_pcp: "concluido",
           status: "concluido",
           percentual_concluido: 100,
           onde_esta: "Expedição / Concluído",
-          data_conclusao: dataHoje,
+          data_conclusao: agoraIso,
+          finalizado_por: loginReal,
+          finalizado_origem: origemMaq,
           itens_json: JSON.stringify(novosItens),
-          etapas_concluidas_json: JSON.stringify(etapasFinais)
+          etapas_concluidas_json: JSON.stringify(etapasFinais),
+          historico_log: anexarLogAuditoriaPcp(pedOdoo.historico_log, {
+            data: agoraIso,
+            acao: "conclusao_maquina",
+            usuario: loginReal,
+            origem: origemMaq,
+            detalhes: `Pedido concluído 100% ao finalizar última etapa do roteiro na ${origemMaq}.`,
+          }),
         });
 
         // Notifica o Odoo ERP e finaliza OPs locais
-        await notificarStatus(pedOdoo.id, "concluido", { usuario: "Chão de Fábrica" }).catch(() => {});
+        await notificarStatus(pedOdoo.id, "concluido", { usuario: loginReal }).catch(() => {});
         await finalizarOpsDoPedido(pedOdoo.numero_pedido).catch(() => {});
       } catch (errConcluir) {
         console.error("[avancarProximaEtapaRoteiroCD] Erro ao concluir PedidoOdoo 100%:", errConcluir);

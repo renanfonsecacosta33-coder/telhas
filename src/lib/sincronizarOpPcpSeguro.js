@@ -3,6 +3,7 @@ import { getItens, buildItensJson, calcularProgressoRealPedido } from "@/lib/ped
 import { indicesDaOp, opDaMesmaOf } from "@/lib/opVinculoSeguro";
 import { notificarStatus } from "@/lib/biNotificador";
 import { normalizarPrioridadeNivelNumerico } from "@/lib/prioridadeHelper";
+import { anexarLogAuditoriaPcp, obterLoginUsuarioAtual } from "@/lib/auditoriaHistoricoPcpHelper";
 
 export async function localizarOfDaOp(op) {
   if (op.pedido_odoo_id) return base44.entities.PedidoOdoo.get(op.pedido_odoo_id);
@@ -58,14 +59,36 @@ export async function sincronizarStatusOpPcp(op, usuario = "Operador") {
     pedido.tipo_prioridade || (pedido.is_rota ? "ROTA" : pedido.cliente_retira_agora ? "RETIRA_AGORA" : null)
   );
 
+  const agoraIso = new Date().toISOString();
+  const operadorInformado = op.operador_fim || op.operador_finalizacao || op.operador || usuario;
+  const { label: loginReal } = await obterLoginUsuarioAtual(null, operadorInformado);
+  const origemMaquina = op.maquina ? `Máquina ${op.maquina}` : "Chão de Fábrica";
+
+  const extraConclusao =
+    statusPcp === "concluido" && pedido.status_pcp !== "concluido"
+      ? {
+          data_conclusao: agoraIso,
+          finalizado_por: loginReal,
+          finalizado_origem: origemMaquina,
+          historico_log: anexarLogAuditoriaPcp(pedido.historico_log, {
+            data: agoraIso,
+            acao: "conclusao_maquina",
+            usuario: loginReal,
+            origem: origemMaquina,
+            detalhes: `Pedido concluído 100% ao finalizar OP na ${origemMaquina}.`,
+          }),
+        }
+      : {};
+
   const atualizado = await base44.entities.PedidoOdoo.update(pedido.id, {
     itens_json: buildItensJson(itens),
     percentual_concluido: percentual,
     status_pcp: statusPcp,
+    ...extraConclusao,
     ...(typeof nivelPrioridadeNumerico === "number" && !isNaN(nivelPrioridadeNumerico) ? { prioridade_nivel: nivelPrioridadeNumerico } : {}),
     ...(fotoGeralOp ? { foto_finalizacao_url: fotoGeralOp } : {})
   });
   await notificarStatus(atualizado, statusPcp === "concluido" ? "concluido" : op.status === "em_producao" ? "maquina_inicio" : "etapa_concluida", {
-    maquina_atual: op.maquina, item_nome: op.item_produto || op.produto, usuario, status_novo: statusPcp, percentual_concluido: percentual
+    maquina_atual: op.maquina, item_nome: op.item_produto || op.produto, usuario: loginReal, status_novo: statusPcp, percentual_concluido: percentual
   });
 }

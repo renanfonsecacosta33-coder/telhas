@@ -2,6 +2,7 @@ import { base44 } from "@/api/base44Client";
 import { getItens, buildItensJson, calcularProgressoRealPedido } from "@/lib/pedidoOdooHelper";
 import { buscarOpsDasOfs } from "@/lib/consultaFilaPcp";
 import { notificarStatus } from "@/lib/biNotificador";
+import { anexarLogAuditoriaPcp, ehLabelGenericoUsuario } from "@/lib/auditoriaHistoricoPcpHelper";
 
 /**
  * RECONCILIAÇÃO MÁQUINAS → CENTRAL PCP
@@ -76,12 +77,28 @@ export async function fecharPedidosProduzidos({ pedidos = [], opsTelhas = null, 
       status_detalhado: "Concluído",
       percentual: 100
     }));
-    const log = (() => {
-      try { return JSON.parse(pedido.historico_log || "[]"); } catch { return []; }
-    })();
-    log.push({
+    const opsDoPedido = [...(ops.opsTelhas || []), ...(ops.opsCD || [])].filter(
+      (o) =>
+        o &&
+        (o.pedido_odoo_id === pedido.id ||
+          (pedido.of_odoo_id && o.of_odoo_id === pedido.of_odoo_id) ||
+          (pedido.numero_pedido && o.numero_pedido === pedido.numero_pedido))
+    );
+    const operadoresOps = [
+      ...new Set(
+        opsDoPedido
+          .map((o) => o.operador_fim || o.operador_finalizacao || o.operador)
+          .filter((n) => n && !ehLabelGenericoUsuario(n))
+      ),
+    ];
+    const respConciliacao = operadoresOps.length
+      ? `${usuario} (OPs finalizadas por: ${operadoresOps.join(", ")})`
+      : usuario;
+
+    const historicoLogNovo = anexarLogAuditoriaPcp(pedido.historico_log, {
       data: agora,
-      usuario,
+      usuario: respConciliacao,
+      origem: "Conciliação Automática",
       acao: "conclusao_automatica",
       detalhes: "Pedido fechado automaticamente: toda a produção das OPs já foi finalizada nas máquinas."
     });
@@ -89,9 +106,12 @@ export async function fecharPedidosProduzidos({ pedidos = [], opsTelhas = null, 
       id: pedido.id,
       status_pcp: "concluido",
       percentual_concluido: 100,
+      data_conclusao: agora,
+      finalizado_por: respConciliacao,
+      finalizado_origem: "Conciliação Automática",
       retirado_manualmente_ts: "",
       itens_json: buildItensJson(itens),
-      historico_log: JSON.stringify(log)
+      historico_log: historicoLogNovo
     });
     fechados.push(pedido);
   }
