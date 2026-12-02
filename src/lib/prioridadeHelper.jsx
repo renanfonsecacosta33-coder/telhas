@@ -249,13 +249,15 @@ export function montarUpdatesPrioridade(tipo, dataProgramada) {
 export function getDataProgramadaPcp(pedido) {
   if (!pedido) return null;
   const presets = pedido._presets || {};
+  // ⚠️ A fila da máquina segue a DATA DE PRODUÇÃO do PCP.
+  // A data de promessa ao cliente (entrega/previsão) nunca pode esconder uma OP já distribuída.
   const raw = pedido.data_programada_pcp ||
-              pedido.data_carregamento_rota ||
+              pedido.data ||
               pedido.data_prontidao ||
+              pedido.data_carregamento_rota ||
               pedido.data_entrega ||
               pedido.data_previsao_fabrica ||
               pedido.data_prevista ||
-              pedido.data ||
               presets.data_entrega ||
               presets.data_prevista ||
               presets.data ||

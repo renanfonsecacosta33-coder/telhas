@@ -97,7 +97,9 @@ export async function distribuirPedidoPCP({ pedido, bobinasEstoque = [], filialA
   const telhas = itensPorGrupo(alvo, "telha");
   const auto = forcarRoteamento || isAutoRoteamentoTelhasAtivo();
   let resultado = { opsCriadas: [], itensAtualizadosMap: {}, erros: [] };
-  if (auto && telhas.length) resultado = await rotearLoteTelhasAgrupadas({ pedido: atual, itensTelhas: telhas, todasBobinas: bobinasEstoque, filialAtiva: atual.unidade || filialAtiva, opsExistentesPre });
+  // A OP nasce na filial que está distribuindo (a que tem a máquina), não na filial da venda.
+  const filialProducao = filialAtiva && filialAtiva !== "todas" ? filialAtiva : atual.unidade;
+  if (auto && telhas.length) resultado = await rotearLoteTelhasAgrupadas({ pedido: atual, itensTelhas: telhas, todasBobinas: bobinasEstoque, filialAtiva: filialProducao, opsExistentesPre });
   if (resultado.erros?.length && !resultado.opsCriadas.length) throw new Error(resultado.erros.map(e => e.message).join("; "));
 
   // ── Roteamento Direto de Corte & Dobra para Máquinas ──
@@ -108,7 +110,7 @@ export async function distribuirPedidoPCP({ pedido, bobinasEstoque = [], filialA
       pedido: atual,
       itensCD,
       roteiroFinalPorItem: roteiroCDPorItem,
-      filialAtiva: atual.unidade || filialAtiva,
+      filialAtiva: filialProducao,
       bobinasEstoque
     });
   }

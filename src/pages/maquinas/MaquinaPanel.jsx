@@ -20,6 +20,7 @@ import FinalizarExpedienteButton from "@/components/expediente/FinalizarExpedien
 import HistoricoERelatorioMaquinaModal from "@/components/maquinas/HistoricoERelatorioMaquinaModal";
 import GuiaOperacionalModal from "@/components/pops/GuiaOperacionalModal";
 import AlertaCancelamentoPcpBanner from "@/components/maquinas/AlertaCancelamentoPcpBanner";
+import AvisoOutraFilialMaquina from "@/components/maquinas/AvisoOutraFilialMaquina";
 import StatusRedeBadge from "@/components/common/StatusRedeBadge";
 import { detectarMaquinaTelha, gerarAssinaturaOp } from "@/lib/pedidoOdooHelper";
 import {
@@ -1486,6 +1487,14 @@ export default function MaquinaPanel({ maquina }) {
           </div>
         )}
       </div>
+
+      {/* Nenhuma OP distribuída pode sumir: avisa quando esta máquina tem OPs em outra filial */}
+      <AvisoOutraFilialMaquina
+        maquina={maquina}
+        filialAtiva={filialAtiva}
+        filiaisPermitidas={filiaisPermitidas}
+        onTrocarFilial={trocarFilial}
+      />
 
       {/* Resumo do dia: Metros a Fazer, Metros Feitos, Pedidos a Fazer, Pedidos Feitos */}
       {pedidosDia.length > 0 && (
