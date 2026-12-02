@@ -8,6 +8,9 @@
  * 4. Uma auto-cura é acionada em background para garantir a persistência no Base44 se o reload tiver interrompido o request.
  */
 
+import { base44 } from "@/api/base44Client";
+import { sincronizarStatusOpPcp } from "@/lib/sincronizarOpPcpSeguro";
+
 const STORAGE_KEY = "ajl_trava_ops_finalizadas_v1";
 const SETE_DIAS_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -79,6 +82,60 @@ export function removerTravaFinalizacaoLocal(pedidoId) {
   } catch (e) {
     console.warn("Erro ao remover trava local de finalização:", e);
   }
+}
+
+/**
+ * AUTO-CURA: reenvia ao servidor as finalizações registradas neste dispositivo
+ * que não chegaram a ser gravadas (queda de rede, tablet fechado, reload).
+ * Sem isso a OP some da fila do operador mas continua aberta no PCP.
+ * Retorna quantas OPs foram recuperadas.
+ */
+export async function autoCurarFinalizacoesPendentes(pedidos = []) {
+  const mapa = getMapaFinalizacoesLocais();
+  const pendentes = (pedidos || []).filter((p) => {
+    if (!p || !p.id) return false;
+    const info = mapa[String(p.id)];
+    if (!info || String(info.status) !== "finalizado") return false;
+    return ["em_producao", "pausado", "aguardando_colagem"].includes(String(p.status || "").toLowerCase());
+  });
+  if (!pendentes.length) return 0;
+
+  let curadas = 0;
+  for (const pedido of pendentes) {
+    const info = mapa[String(pedido.id)];
+    try {
+      let hist = [];
+      try { hist = JSON.parse(pedido.historico_alteracoes || "[]"); } catch { hist = []; }
+      hist.push({
+        data: new Date().toISOString(),
+        usuario: info.operador || "Operador",
+        operador: info.operador || "Operador",
+        acao: "finalizacao",
+        acao_label: "Finalizou Pedido",
+        detalhes: `Finalização recuperada automaticamente (${info.maquina || pedido.maquina || "máquina"})`,
+        maquina: info.maquina || pedido.maquina || "",
+      });
+      const salvo = await base44.entities.Pedido.update(pedido.id, {
+        status: "finalizado",
+        data_finalizacao: info.data_finalizacao || new Date().toISOString().slice(0, 10),
+        fim_producao_ts: info.fim_producao_ts || new Date().toISOString(),
+        tempo_producao_seg: info.tempo_producao_seg || pedido.tempo_producao_seg || 0,
+        inicio_producao_ts: null,
+        operador_fim: info.operador || pedido.operador || "",
+        ...(info.metragem_utilizada ? { metragem_utilizada: info.metragem_utilizada } : {}),
+        historico_alteracoes: JSON.stringify(hist),
+      });
+      curadas++;
+      try {
+        await sincronizarStatusOpPcp(salvo || { ...pedido, status: "finalizado" }, info.operador || "Auto-cura");
+      } catch (e) {
+        console.warn("[Auto-cura] OP finalizada; sincronização com o PCP pendente:", e);
+      }
+    } catch (e) {
+      console.warn("[Auto-cura] Não foi possível recuperar a finalização da OP", pedido.id, e);
+    }
+  }
+  return curadas;
 }
 
 /**

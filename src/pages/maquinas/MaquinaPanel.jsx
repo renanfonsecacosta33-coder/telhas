@@ -54,7 +54,8 @@ import MaquinaSwitcherAdmin from "@/components/maquinas/MaquinaSwitcherAdmin";
 import {
   isOpFinalizadaComprovada,
   registrarFinalizacaoLocal,
-  removerTravaFinalizacaoLocal
+  removerTravaFinalizacaoLocal,
+  autoCurarFinalizacoesPendentes
 } from "@/lib/travaFinalizacaoHelper";
 
 
@@ -280,6 +281,26 @@ export default function MaquinaPanel({ maquina }) {
       });
     }
   }, [todosPedidos, maquina, queryClient]);
+
+  // 🛠️ AUTO-CURA DE FINALIZAÇÕES NÃO GRAVADAS:
+  // Se o operador finalizou e a gravação não chegou ao servidor (rede caiu, tablet fechou),
+  // a OP fica registrada neste dispositivo. Ao abrir o painel, ela é reenviada e fecha no PCP.
+  const autoCuraExecutada = useRef(false);
+  useEffect(() => {
+    if (autoCuraExecutada.current || !todosPedidos || todosPedidos.length === 0) return;
+    autoCuraExecutada.current = true;
+    autoCurarFinalizacoesPendentes(todosPedidos)
+      .then((curadas) => {
+        if (curadas > 0) {
+          toast.success(`${curadas} finalização(ões) recuperada(s) e enviada(s) ao PCP`);
+          queryClient.invalidateQueries({ queryKey: ["pedidos"] });
+          queryClient.invalidateQueries({ queryKey: ["pedidos-odoo-pcp"] });
+          queryClient.invalidateQueries({ queryKey: ["resumo-pcp"] });
+          refetch();
+        }
+      })
+      .catch(() => {});
+  }, [todosPedidos, queryClient, refetch]);
 
   // Localiza pedido alvo se a navegação veio com parâmetros de foco da busca/rastreamento
   const pedidoAlvoFoco = useMemo(() => {
