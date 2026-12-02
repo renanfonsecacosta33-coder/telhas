@@ -117,6 +117,7 @@ function classGrupoCalc(itemOrCat, produtoNome = "") {
   let ofNome = "";
   let itens = [];
   let textosItensAgregados = "";
+  let produtoTelhaExplicito = false;
 
   if (typeof itemOrCat === "object" && itemOrCat !== null) {
     // Se for objeto Pedido ou OF, tenta inspecionar itens_json / itens
@@ -161,10 +162,14 @@ function classGrupoCalc(itemOrCat, produtoNome = "") {
     if (setorObj === "cd" || setorObj === "corte_dobra") return "cd";
     if (setorObj === "frisada" || setorObj === "frisadas") return "frisada";
 
+    // Produto explicitamente de TELHA (ex: "Telha Bandeja (0,43) Nacional"): acessórios citados
+    // na descrição (pingadeira, rufo, calha) ou máquina de C&D já gravada NÃO mudam o setor.
+    produtoTelhaExplicito = /^\s*telha\b/i.test(prod) || /\btelha\s+(bandeja|tp|ondulada|colonial|sanduiche|termoacustica|simples|perfilada|painel|eps)\b/i.test(`${prod} ${desc}`);
+
     // Se o item já possui máquina atribuída no PCP:
     const maqStr = String(itemOrCat.maquina || itemOrCat.machine || itemOrCat.maquina_alocada || "").trim().toLowerCase();
     if (maqStr) {
-      if (/(dobradeira|guilhotina|plasma|corte\s*3m|corte\s*6m|dobra\s*3m|dobra\s*6m|perfiladeira|desbobinadeira)/i.test(maqStr)) {
+      if (!produtoTelhaExplicito && /(dobradeira|guilhotina|plasma|corte\s*3m|corte\s*6m|dobra\s*3m|dobra\s*6m|perfiladeira|desbobinadeira)/i.test(maqStr)) {
         return "cd";
       }
       if (/(frisada|expedi[cç][aã]o)/i.test(maqStr)) {
@@ -177,6 +182,7 @@ function classGrupoCalc(itemOrCat, produtoNome = "") {
   } else {
     cat = String(itemOrCat || "").trim().toLowerCase();
     prod = String(produtoNome || "").trim().toLowerCase();
+    produtoTelhaExplicito = /^\s*telha\b/i.test(prod);
   }
 
   // Setor forçado manualmente pelo PCP/Gestor (PIN 0000) — soberano sobre a detecção automática.
@@ -198,7 +204,7 @@ function classGrupoCalc(itemOrCat, produtoNome = "") {
       const m = String(it?.maquina || it?.machine || "").toLowerCase();
       return /(tp\s*-\s*25|tp\s*-\s*40|ondulada|colonial|desbobinador\b)/i.test(m);
     });
-    if (temMaqCdFilho && !temMaqTelhaFilho) return "cd";
+    if (temMaqCdFilho && !temMaqTelhaFilho && !produtoTelhaExplicito) return "cd";
   }
 
   // Texto consolidado para busca de palavras-chave
@@ -228,7 +234,7 @@ function classGrupoCalc(itemOrCat, produtoNome = "") {
   // Telhas e bobininhas perfiladas contínuas (exclusivo galpão telhas):
   const isTelhaOuBobininhaExpressa = /\b(telha|bobininha|bobinina|bobina\s*fita|desbobinamento\s*fita)\b/i.test(textoGeral) && !isChapa && !temCotasDobra;
 
-  if (isChapa || isPerfilCd || temCotasDobra || (temKg && !isTelhaOuBobininhaExpressa)) {
+  if (isChapa || temCotasDobra || (isPerfilCd && !produtoTelhaExplicito) || (temKg && !isTelhaOuBobininhaExpressa)) {
     return "cd";
   }
 
@@ -244,6 +250,16 @@ export function isItemCD(item, pedido = null) {
   if (item.setor_forcado === "cd") return true;
   if (item.setor_forcado === "telha" || item.setor_forcado === "frisada") return false;
   if (item.setor === "cd" || item.setor === "corte_dobra") return true;
+
+  // Produto explicitamente de TELHA (ex: "Telha Bandeja ...") nunca é Corte e Dobra,
+  // mesmo que a descrição cite pingadeira/rufo/calha ou exista máquina de C&D já gravada.
+  const textoTelha = `${item.produto || ""} ${item.descricao || ""}`;
+  if (
+    /^\s*telha\b/i.test(String(item.produto || "")) ||
+    /\btelha\s+(bandeja|tp|ondulada|colonial|sanduiche|termoacustica|simples|perfilada|painel|eps)\b/i.test(textoTelha)
+  ) {
+    return false;
+  }
 
   const maq = String(item.maquina || item.machine || item.maquina_alocada || "").trim().toLowerCase();
   if (/(dobradeira|guilhotina|plasma|corte\s*3m|corte\s*6m|dobra\s*3m|dobra\s*6m|perfiladeira|desbobinadeira)/i.test(maq)) {
