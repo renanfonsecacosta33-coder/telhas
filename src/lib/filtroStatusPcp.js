@@ -25,11 +25,11 @@ export function pedidoDistribuidoNaMaquina(pedido, diag) {
   return !pedidoComProducaoIniciada(pedido, diag) && !pedidoNaoDistribuido(pedido, diag);
 }
 
-/** Opções do filtro de mês: 11 meses atrás até 3 meses à frente. */
+/** Opções do filtro de mês de chegada no PCP: 11 meses atrás até o mês atual. */
 export const OPCOES_MES = (() => {
   const hoje = new Date();
   const lista = [{ id: "todos", label: "Todos os meses" }];
-  for (let i = -11; i <= 3; i++) {
+  for (let i = -11; i <= 0; i++) {
     const d = new Date(hoje.getFullYear(), hoje.getMonth() + i, 1);
     const id = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
     const rotulo = d.toLocaleDateString("pt-BR", { month: "short", year: "numeric" }).replace(".", "");

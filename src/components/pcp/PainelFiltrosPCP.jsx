@@ -96,7 +96,7 @@ export default function PainelFiltrosPCP({
   filiaisPcpExibidas,
   lojaSelecionada,
   onMudarLoja,
-  // Mês de entrega
+  // Mês de chegada no PCP
   filtroMes,
   setFiltroMes,
   opcoesMes,
@@ -186,8 +186,8 @@ export default function PainelFiltrosPCP({
         </DropdownMenu>
       </Sec>
 
-      {/* 1.1 MÊS DE ENTREGA */}
-      <Sec label="Mês de Entrega" icon={Calendar}>
+      {/* 1.1 MÊS DE CHEGADA NO PCP */}
+      <Sec label="Mês de Chegada no PCP" icon={Calendar}>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button

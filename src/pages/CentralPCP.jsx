@@ -50,7 +50,7 @@ import {
 import useDistribuicaoPcp from "@/hooks/useDistribuicaoPcp"; import useProgramacaoPcp from "@/hooks/useProgramacaoPcp";
 import useFilaPaginada from "@/hooks/useFilaPaginada";
 import FilaPagination from "@/components/pcp/FilaPagination";
-import { montarConsultaPcp, buscarOpsDasOfs, assinaturaIds, filtrarPedidosPcp } from "@/lib/consultaFilaPcp"; import useFecharProduzidosPcp from "@/hooks/useFecharProduzidosPcp"; import useReconciliarDistribuicaoPcp from "@/hooks/useReconciliarDistribuicaoPcp"; import { pedidoComProducaoIniciada, pedidoNaoDistribuido, pedidoDistribuidoNaMaquina, OPCOES_MES } from "@/lib/filtroStatusPcp";
+import { montarConsultaPcp, buscarOpsDasOfs, assinaturaIds, filtrarPedidosPcp } from "@/lib/consultaFilaPcp"; import useFecharProduzidosPcp from "@/hooks/useFecharProduzidosPcp"; import useReconciliarDistribuicaoPcp from "@/hooks/useReconciliarDistribuicaoPcp"; import { pedidoComProducaoIniciada, pedidoNaoDistribuido, pedidoDistribuidoNaMaquina, OPCOES_MES } from "@/lib/filtroStatusPcp"; import { mesChegadaPcp } from "@/lib/filtroMesChegadaPcp";
 import { getPesoOrdenacaoPrioridade, formatarDataProgramadaAmigavel, hasPrioridadeDefinida, montarUpdatesPrioridade, normalizarPrioridadeNivelNumerico } from "@/lib/prioridadeHelper";
 import ModalPrioridadeObrigatoria from "@/components/pcp/ModalPrioridadeObrigatoria";
 import EtiquetasPedidoFinalizadoModal from "@/components/pcp/EtiquetasPedidoFinalizadoModal";
@@ -290,7 +290,7 @@ export default function CentralPCP() {
   };
 
   // Filtros de Data
-  const [filtroMes, setFiltroMes] = useState("todos"); // "todos" | "YYYY-MM" (mês de entrega)
+  const [filtroMes, setFiltroMes] = useState("todos"); // "todos" | "YYYY-MM" (mês em que a OF chegou no PCP)
 
   // Modal de Exclusão Segura com Motivo Obrigatório e Histórico
   const [modalExclusao, setModalExclusao] = useState({
@@ -304,33 +304,6 @@ export default function CentralPCP() {
   const [modalHistoricoExclusoesOpen, setModalHistoricoExclusoesOpen] = useState(false);
   const [modalSaudeOpen, setModalSaudeOpen] = useState(false);
   const [excluindo, setExcluindo] = useState(false);
-
-  const formatToLocalDateInput = (date) => {
-    if (!date) return "";
-    const d = date instanceof Date ? date : new Date(date);
-    if (isNaN(d.getTime())) return "";
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  };
-
-  const extrairDataISO = (val) => {
-    if (!val) return "";
-    if (typeof val === "string") {
-      if (/^\d{4}-\d{2}-\d{2}/.test(val)) {
-        return val.slice(0, 10);
-      }
-      const d = new Date(val);
-      if (!isNaN(d.getTime())) {
-        return formatToLocalDateInput(d);
-      }
-    }
-    if (val instanceof Date && !isNaN(val.getTime())) {
-      return formatToLocalDateInput(val);
-    }
-    return "";
-  };
 
   const [modalRelatorioAuditoriaOpen, setModalRelatorioAuditoriaOpen] = useState(false);
   const consultaPcp = montarConsultaPcp({ filtro, lojaSelecionada, busca: buscaDebounced, tipoBusca, filtroSetor });
@@ -1773,7 +1746,7 @@ export default function CentralPCP() {
   // Base comum e unificada para contadores da sidebar e listagem (respeita filial e mês de entrega)
   const pedidosBaseFiltros = useMemo(() => {
     if (filtroMes === "todos") return pedidosDaLoja;
-    return pedidosDaLoja.filter((p) => extrairDataISO(p.data_entrega).slice(0, 7) === filtroMes);
+    return pedidosDaLoja.filter((p) => mesChegadaPcp(p) === filtroMes);
   }, [pedidosDaLoja, filtroMes]);
 
   // Diagnóstico em tempo real do chão de fábrica para cada pedido
