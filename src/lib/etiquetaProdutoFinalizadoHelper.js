@@ -196,6 +196,22 @@ function encontrarOpsDoItem(ofItem, itemIdx, pedidosProducao = [], ordensCD = []
   return { telhas, cds, todas: [...telhas, ...cds] };
 }
 
+function extrairDataHoraConclusaoParts(valorIso) {
+  if (!valorIso) {
+    return { completo: "", dataCurta: "", hora: "" };
+  }
+  const completo = formatarDataHoraBrasilia(valorIso, "");
+  const m = completo.match(/^(\d{2}\/\d{2}\/\d{4})(?:\s+às\s+(\d{2}:\d{2}))?/);
+  if (m) {
+    return {
+      completo,
+      dataCurta: m[1] || "",
+      hora: m[2] || "",
+    };
+  }
+  return { completo, dataCurta: completo, hora: "" };
+}
+
 function extrairUltimaConclusaoHistorico(ofItem) {
   const hist = Array.isArray(ofItem?.historico_log) ? ofItem.historico_log : [];
   const eventos = hist
@@ -280,14 +296,15 @@ export function extrairProdutosParaEtiqueta({
 
         const qtdNum = Number(it.quantidade || opPrincipal?.qtd_telhas || opPrincipal?.quantidade || 0);
         const unidadeItem = String(it.unidade || (metrosOp > 0 ? "m" : "pçs")).trim();
+        const isUnidadeMetro = /^(m|mt|mts|metro|metros)$/i.test(unidadeItem);
 
         let quantidadeTexto = "";
-        if (qtdNum > 0 && metrosOp > 0 && unidadeItem.toLowerCase() !== "m") {
+        if (qtdNum > 0 && metrosOp > 0 && !isUnidadeMetro) {
           quantidadeTexto = `${formatarNumeroBr(qtdNum, 0)} ${unidadeItem} / ${formatarNumeroBr(metrosOp, 1)} m`;
         } else if (metrosOp > 0) {
           quantidadeTexto = `${formatarNumeroBr(metrosOp, 1)} m`;
         } else if (qtdNum > 0) {
-          quantidadeTexto = `${formatarNumeroBr(qtdNum, 2)} ${unidadeItem}`;
+          quantidadeTexto = `${formatarNumeroBr(qtdNum, 2)} ${isUnidadeMetro ? "m" : unidadeItem}`;
         } else {
           quantidadeTexto = "1 un";
         }
@@ -341,9 +358,12 @@ export function extrairProdutosParaEtiqueta({
 
         const dataConclusaoRaw =
           opPrincipal?.data_conclusao ||
-          opPrincipal?.updated_date ||
           histConcl.data ||
+          ofItem?.data_conclusao ||
+          opPrincipal?.updated_date ||
+          ofItem?.updated_date ||
           "";
+        const conclParts = extrairDataHoraConclusaoParts(dataConclusaoRaw);
 
         const nomeProduto = String(
           it.produto ||
@@ -379,9 +399,9 @@ export function extrairProdutosParaEtiqueta({
           maquinaTexto,
           operadorTexto,
           dataConclusaoIso: dataConclusaoRaw,
-          dataConclusaoTexto: dataConclusaoRaw
-            ? formatarDataHoraBrasilia(dataConclusaoRaw, "")
-            : "",
+          dataConclusaoTexto: conclParts.completo,
+          dataConclusaoCurta: conclParts.dataCurta,
+          horaConclusaoTexto: conclParts.hora,
           selecionado: true,
           volumes: 1,
         });
@@ -395,6 +415,15 @@ export function extrairProdutosParaEtiqueta({
         const kgC = Number(o.peso_kg || o.kg_estimado || 0) || 0;
         return s + (kgT > 0 ? kgT : kgC);
       }, 0);
+
+      const dataConclusaoUnicoRaw =
+        opPrincipal?.data_conclusao ||
+        histConcl.data ||
+        ofItem?.data_conclusao ||
+        opPrincipal?.updated_date ||
+        ofItem?.updated_date ||
+        "";
+      const conclUnicoParts = extrairDataHoraConclusaoParts(dataConclusaoUnicoRaw);
 
       produtosBrutos.push({
         key: `${ofItem.id || ofItem.of_nome || "of"}_unico`,
@@ -424,11 +453,10 @@ export function extrairProdutosParaEtiqueta({
         chapaCorTexto: [opPrincipal?.espessura_exigida, opPrincipal?.rvm_superior].filter(Boolean).join(" · ") || "Padrão",
         maquinaTexto: String(opPrincipal?.maquina || ofItem.categoria || "PCP").trim(),
         operadorTexto: String(opPrincipal?.operador || histConcl.operador || "Equipe PCP").trim(),
-        dataConclusaoIso: opPrincipal?.data_conclusao || histConcl.data || "",
-        dataConclusaoTexto:
-          opPrincipal?.data_conclusao || histConcl.data
-            ? formatarDataHoraBrasilia(opPrincipal?.data_conclusao || histConcl.data, "")
-            : "",
+        dataConclusaoIso: dataConclusaoUnicoRaw,
+        dataConclusaoTexto: conclUnicoParts.completo,
+        dataConclusaoCurta: conclUnicoParts.dataCurta,
+        horaConclusaoTexto: conclUnicoParts.hora,
         selecionado: true,
         volumes: 1,
       });
@@ -502,7 +530,7 @@ export function gerarZplEtiquetas(etiquetas = [], tamanho = TAMANHO_ETIQUETA_PAD
       [
         etq.vendedorNome ? `Vend: ${etq.vendedorNome}` : "",
         etq.ofNome ? `OF: ${etq.ofNome}` : "",
-        etq.dataEntrega ? `Ent: ${etq.dataEntrega}` : "",
+        etq.dataConclusaoCurta ? `Fin: ${etq.dataConclusaoCurta}` : "",
       ]
         .filter(Boolean)
         .join(" | ")
@@ -531,8 +559,11 @@ export function gerarZplEtiquetas(etiquetas = [], tamanho = TAMANHO_ETIQUETA_PAD
         // Cabeçalho com Logo oficial AJL
         `^FO34,28${LOGO_AJL_ZPL_100X150.command}^FS`,
         `^FO34,108^A0N,20,20^FDPRODUTO FINALIZADO - ${truncar(filialSetor, 36)}^FS`,
-        "^FO540,36^A0N,18,18^FDENTREGA PREVISTA^FS",
-        `^FO540,62^A0N,30,30^FD${sanitizarZpl(etq.dataEntrega || "-")}^FS`,
+        "^FO540,32^A0N,18,18^FDFINALIZADO EM^FS",
+        `^FO540,56^A0N,30,30^FD${sanitizarZpl(etq.dataConclusaoCurta || "-")}^FS`,
+        ...(etq.horaConclusaoTexto
+          ? [`^FO540,90^A0N,20,20^FDas ${sanitizarZpl(etq.horaConclusaoTexto)}^FS`]
+          : []),
         // Faixa preta Pedido + Destino (sem Prioridade)
         "^FO16,142^GB768,128,128^FS",
         "^FO36,154^FR^A0N,20,20^FDPEDIDO DE VENDA^FS",
@@ -673,7 +704,11 @@ export function gerarHtmlImpressaoEtiquetas(
         [
           etq.vendedorNome ? `Vendedor: ${etq.vendedorNome}` : "",
           etq.ofNome ? `OF: ${etq.ofNome}` : "",
-          etq.dataEntrega ? `Entrega: ${etq.dataEntrega}` : "",
+          etq.dataConclusaoTexto
+            ? `Finalizado: ${etq.dataConclusaoTexto}`
+            : etq.dataConclusaoCurta
+              ? `Finalizado: ${etq.dataConclusaoCurta}`
+              : "",
         ]
           .filter(Boolean)
           .join(" · ")
@@ -701,8 +736,9 @@ export function gerarHtmlImpressaoEtiquetas(
                   <div class="sub-150">PRODUTO FINALIZADO · ${filialSetor}</div>
                 </div>
                 <div class="ent-150">
-                  <div class="lbl">ENTREGA PREVISTA</div>
-                  <div class="ent-val-150">${escapeHtml(etq.dataEntrega || "—")}</div>
+                  <div class="lbl">FINALIZADO EM</div>
+                  <div class="ent-val-150">${escapeHtml(etq.dataConclusaoCurta || "—")}</div>
+                  ${etq.horaConclusaoTexto ? `<div class="ent-hora-150">às ${escapeHtml(etq.horaConclusaoTexto)}</div>` : ""}
                 </div>
               </div>
               <div class="hero-150">
@@ -732,8 +768,8 @@ export function gerarHtmlImpressaoEtiquetas(
                   <div class="card"><div class="lbl">CHAPA / COR</div><div class="card-val-150">${chapa}</div></div>
                 </div>
                 <div class="conf-150">
-                  <span>CONFERÊNCIA EXPEDIÇÃO:</span>
-                  <span>[ &nbsp; ] PEÇAS OK &nbsp;&nbsp; [ &nbsp; ] CARREGADO &nbsp;&nbsp; VISTO: ___________</span>
+                  <span>CONFERÊNCIA:</span>
+                  <span>[ &nbsp; ] PEÇAS OK &nbsp; [ &nbsp; ] CARREGADO &nbsp; VISTO: _______</span>
                 </div>
                 <div class="bottom-150">
                   <div class="vol-big">
@@ -858,41 +894,42 @@ export function gerarHtmlImpressaoEtiquetas(
   .qr-lock-70 { font-size: 4.8pt; font-weight: 900; border: 0.3mm solid #000; border-radius: 0.6mm; padding: 0.2mm 1mm; margin-top: 0.3mm; }
   .ftr-70 { border-top: 0.5mm solid #000; padding: 1mm 2mm; display: flex; justify-content: space-between; font-size: 6pt; font-weight: 800; }
 
-  .sheet-150 { width: 100mm; height: 150mm; padding: 2.2mm; }
-  .label-150 { width: 100%; height: 100%; border: 0.8mm solid #000; border-radius: 2mm; display: flex; flex-direction: column; overflow: hidden; }
-  .hdr-150 { padding: 2.2mm 3mm; border-bottom: 0.6mm solid #000; display: flex; justify-content: space-between; align-items: center; }
-  .hdr-brand-150 { display: flex; flex-direction: column; gap: 0.8mm; }
-  .logo-150 { max-width: 40mm; max-height: 10mm; object-fit: contain; filter: grayscale(100%) contrast(185%) brightness(0.92); }
-  .sub-150 { font-size: 6.2pt; font-weight: 900; }
-  .ent-150 { text-align: right; }
-  .ent-val-150 { font-size: 10pt; font-weight: 900; }
-  .hero-150 { background: #000; color: #fff; padding: 2.5mm 3mm; display: flex; justify-content: space-between; align-items: center; }
-  .hero-lbl { font-size: 6.5pt; font-weight: 700; letter-spacing: 0.3mm; }
-  .hero-num { font-size: 27pt; font-weight: 900; line-height: 1; }
-  .hero-badge { border: 0.5mm solid #fff; border-radius: 1.2mm; padding: 1.4mm 2.5mm; text-align: center; }
-  .hero-badge-main { font-size: 9pt; font-weight: 900; }
-  .hero-badge-sub { font-size: 6.2pt; font-weight: 700; margin-top: 0.4mm; }
-  .content-150 { flex: 1; padding: 2.8mm 3mm; display: flex; flex-direction: column; gap: 2.5mm; }
-  .lbl { font-size: 6pt; font-weight: 800; text-transform: uppercase; letter-spacing: 0.25mm; }
-  .box-line { border-bottom: 0.45mm solid #000; padding-bottom: 1.8mm; }
-  .cli-150 { font-size: 14pt; font-weight: 900; line-height: 1.12; margin-top: 0.4mm; }
-  .sub-cli-150 { font-size: 7.5pt; font-weight: 700; margin-top: 0.8mm; }
-  .prod-150 { font-size: 11.5pt; font-weight: 900; line-height: 1.18; margin-top: 0.6mm; }
-  .cortes-150 { margin-top: 1.4mm; padding: 1.5mm 2mm; border: 0.4mm dashed #000; border-radius: 1.2mm; font-size: 7.8pt; font-weight: 800; }
-  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1.8mm; }
-  .card { border: 0.5mm solid #000; border-radius: 1.4mm; padding: 1.4mm 1.8mm; }
-  .card-val-150 { font-size: 10pt; font-weight: 900; margin-top: 0.4mm; }
-  .conf-150 { border: 0.45mm solid #000; border-radius: 1.4mm; padding: 1.8mm 2.2mm; display: flex; justify-content: space-between; font-size: 6.8pt; font-weight: 800; }
-  .bottom-150 { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 2.8mm; border-top: 0.5mm solid #000; padding-top: 2.5mm; }
-  .vol-big { flex: 1; border: 0.6mm solid #000; border-radius: 1.5mm; overflow: hidden; text-align: center; }
-  .vol-big-top { background: #000; color: #fff; font-size: 7pt; font-weight: 900; padding: 1mm; }
-  .vol-big-num { font-size: 22pt; font-weight: 900; padding: 2mm 1mm; line-height: 1; }
-  .vol-big-sub { border-top: 0.45mm solid #000; padding: 1.2mm; font-size: 7.5pt; font-weight: 900; }
-  .qr-box { text-align: center; display: flex; flex-direction: column; align-items: center; }
-  .qr-150 { width: 28mm; height: 28mm; border: 0.4mm solid #000; padding: 0.5mm; }
-  .qr-txt { font-family: Consolas, monospace; font-size: 6pt; font-weight: 800; margin-top: 0.8mm; }
-  .qr-lock { font-size: 5.6pt; font-weight: 900; margin-top: 0.6mm; padding: 0.4mm 1.5mm; border: 0.35mm solid #000; border-radius: 0.8mm; }
-  .ftr-150 { border-top: 0.6mm solid #000; padding: 1.8mm 3mm; font-size: 6.8pt; font-weight: 800; display: flex; justify-content: space-between; }
+  .sheet-150 { width: 100mm; height: 150mm; padding: 2mm; }
+  .label-150 { width: 100%; height: 100%; border: 0.75mm solid #000; border-radius: 2mm; display: flex; flex-direction: column; overflow: hidden; }
+  .hdr-150 { padding: 1.8mm 2.8mm; border-bottom: 0.55mm solid #000; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0; }
+  .hdr-brand-150 { display: flex; flex-direction: column; gap: 0.6mm; }
+  .logo-150 { max-width: 38mm; max-height: 9.2mm; object-fit: contain; filter: grayscale(100%) contrast(185%) brightness(0.92); }
+  .sub-150 { font-size: 6pt; font-weight: 900; }
+  .ent-150 { text-align: right; flex-shrink: 0; }
+  .ent-val-150 { font-size: 10pt; font-weight: 900; line-height: 1.05; }
+  .ent-hora-150 { font-size: 6.8pt; font-weight: 800; margin-top: 0.3mm; }
+  .hero-150 { background: #000; color: #fff; padding: 2mm 2.8mm; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0; }
+  .hero-lbl { font-size: 6pt; font-weight: 700; letter-spacing: 0.3mm; }
+  .hero-num { font-size: 25pt; font-weight: 900; line-height: 1; }
+  .hero-badge { border: 0.5mm solid #fff; border-radius: 1.2mm; padding: 1.2mm 2.2mm; text-align: center; }
+  .hero-badge-main { font-size: 8.8pt; font-weight: 900; }
+  .hero-badge-sub { font-size: 6pt; font-weight: 700; margin-top: 0.3mm; }
+  .content-150 { flex: 1; min-height: 0; padding: 2.2mm 2.8mm; display: flex; flex-direction: column; gap: 2mm; overflow: hidden; }
+  .lbl { font-size: 5.8pt; font-weight: 800; text-transform: uppercase; letter-spacing: 0.25mm; }
+  .box-line { border-bottom: 0.4mm solid #000; padding-bottom: 1.4mm; }
+  .cli-150 { font-size: 13pt; font-weight: 900; line-height: 1.1; margin-top: 0.3mm; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub-cli-150 { font-size: 7pt; font-weight: 700; margin-top: 0.6mm; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prod-150 { font-size: 10.5pt; font-weight: 900; line-height: 1.16; margin-top: 0.5mm; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .cortes-150 { margin-top: 1.1mm; padding: 1.2mm 1.8mm; border: 0.4mm dashed #000; border-radius: 1.2mm; font-size: 7.2pt; font-weight: 800; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1.5mm; }
+  .card { border: 0.5mm solid #000; border-radius: 1.3mm; padding: 1.2mm 1.6mm; min-width: 0; }
+  .card-val-150 { font-size: 9.2pt; font-weight: 900; margin-top: 0.3mm; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .conf-150 { border: 0.4mm solid #000; border-radius: 1.2mm; padding: 1.4mm 1.8mm; display: flex; justify-content: space-between; align-items: center; font-size: 6.2pt; font-weight: 800; white-space: nowrap; }
+  .bottom-150 { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 2.5mm; border-top: 0.45mm solid #000; padding-top: 2mm; flex-shrink: 0; }
+  .vol-big { flex: 1; border: 0.55mm solid #000; border-radius: 1.4mm; overflow: hidden; text-align: center; }
+  .vol-big-top { background: #000; color: #fff; font-size: 6.8pt; font-weight: 900; padding: 0.9mm; }
+  .vol-big-num { font-size: 19pt; font-weight: 900; padding: 1.8mm 1mm; line-height: 1; }
+  .vol-big-sub { border-top: 0.4mm solid #000; padding: 1mm; font-size: 7pt; font-weight: 900; }
+  .qr-box { text-align: center; display: flex; flex-direction: column; align-items: center; flex-shrink: 0; }
+  .qr-150 { width: 24mm; height: 24mm; border: 0.4mm solid #000; padding: 0.4mm; }
+  .qr-txt { font-family: Consolas, monospace; font-size: 5.8pt; font-weight: 800; margin-top: 0.6mm; }
+  .qr-lock { font-size: 5.3pt; font-weight: 900; margin-top: 0.5mm; padding: 0.35mm 1.3mm; border: 0.35mm solid #000; border-radius: 0.8mm; }
+  .ftr-150 { border-top: 0.55mm solid #000; padding: 1.5mm 2.8mm; font-size: 6.4pt; font-weight: 800; display: flex; justify-content: space-between; flex-shrink: 0; }
 </style>
 </head>
 <body>

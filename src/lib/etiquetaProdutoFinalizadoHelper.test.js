@@ -208,11 +208,14 @@ describe("etiquetaProdutoFinalizadoHelper", () => {
     expect(zpl150).toContain("^PW800");
     expect(zpl150).toContain("^LL1200");
     expect(zpl150).toContain("^GFA,");
+    expect(zpl150).toContain("FINALIZADO EM");
+    expect(zpl150).toContain("02/12/2026");
+    expect(zpl150).not.toContain("ENTREGA PREVISTA");
     expect(zpl150).toContain("CUSTOS - ACESSO COM SENHA");
     expect(zpl150.toUpperCase()).not.toContain("PRIORIDADE");
   });
 
-  it("gera HTML de impressao com logo oficial AJL, tamanho exato em mm e sem PRIORIDADE", () => {
+  it("gera HTML de impressao com logo oficial AJL, data de finalizacao e sem ENTREGA PREVISTA nem PRIORIDADE", () => {
     const produtos = extrairProdutosParaEtiqueta({ ofs: [ofTelha], pedidosProducao });
     const etiquetas = expandirEtiquetasPorVolume([produtos[0]]);
 
@@ -223,6 +226,7 @@ describe("etiquetaProdutoFinalizadoHelper", () => {
     expect(html70).toContain("size: 100mm 70mm");
     expect(html70).toContain("/logo-ajl-etiqueta.png");
     expect(html70).toContain("CUSTOS · SENHA");
+    expect(html70).toContain("Finalizado: 02/12/2026 às 09:45");
     expect(html70.toUpperCase()).not.toContain("PRIORIDADE");
 
     const html150 = gerarHtmlImpressaoEtiquetas(etiquetas, {
@@ -231,8 +235,36 @@ describe("etiquetaProdutoFinalizadoHelper", () => {
     });
     expect(html150).toContain("size: 100mm 150mm");
     expect(html150).toContain("/logo-ajl-etiqueta.png");
+    expect(html150).toContain("FINALIZADO EM");
+    expect(html150).toContain("02/12/2026");
+    expect(html150).not.toContain("ENTREGA PREVISTA");
     expect(html150).toContain("CUSTOS · ACESSO COM SENHA");
     expect(html150.toUpperCase()).not.toContain("PRIORIDADE");
+  });
+
+  it("evita redundancia MT / m quando a unidade do Odoo ja esta em metros", () => {
+    const produtos = extrairProdutosParaEtiqueta({
+      pedido: {
+        id: "of-mt",
+        numero_pedido: "S00927",
+        cliente_nome: "TADEU POKSZYVA",
+        itens_json: JSON.stringify([
+          { produto: "Telha TP 25", quantidade: 109, unidade: "MT" },
+        ]),
+      },
+      pedidosProducao: [
+        {
+          id: "op-mt",
+          pedido_odoo_id: "of-mt",
+          item_idx: 0,
+          numero_pedido: "S00927",
+          metragem_mm: 6070,
+          metros: 18,
+          status: "finalizado",
+        },
+      ],
+    });
+    expect(produtos[0].quantidadeTexto).toBe("109,3 m");
   });
 
   it("le corretamente o status de etiquetas impressas no historico_log em horario de Brasilia", () => {

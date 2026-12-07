@@ -53,7 +53,11 @@ function PreviewEtiquetaTermica({ etiqueta, tamanho, qrDataUrl }) {
   const subCliente = [
     etiqueta.vendedorNome ? `Vendedor: ${etiqueta.vendedorNome}` : "",
     etiqueta.ofNome ? `OF: ${etiqueta.ofNome}` : "",
-    etiqueta.dataEntrega ? `Entrega: ${etiqueta.dataEntrega}` : "",
+    etiqueta.dataConclusaoTexto
+      ? `Finalizado: ${etiqueta.dataConclusaoTexto}`
+      : etiqueta.dataConclusaoCurta
+        ? `Finalizado: ${etiqueta.dataConclusaoCurta}`
+        : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -75,8 +79,13 @@ function PreviewEtiquetaTermica({ etiqueta, tamanho, qrDataUrl }) {
             </span>
           </div>
           <div className="text-right shrink-0">
-            <div className="text-[7px] font-extrabold uppercase">ENTREGA PREVISTA</div>
-            <div className="text-xs font-black">{etiqueta.dataEntrega || "—"}</div>
+            <div className="text-[7px] font-extrabold uppercase">FINALIZADO EM</div>
+            <div className="text-xs font-black leading-tight">{etiqueta.dataConclusaoCurta || "—"}</div>
+            {etiqueta.horaConclusaoTexto && (
+              <div className="text-[9px] font-extrabold text-neutral-700">
+                às {etiqueta.horaConclusaoTexto}
+              </div>
+            )}
           </div>
         </div>
 
