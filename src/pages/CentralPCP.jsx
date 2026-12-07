@@ -28,7 +28,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Textarea } from "@/components/ui/textarea";
 import PcpQueueViews from "@/components/pcp/PcpQueueViews";
-import SenhaGestorDialog from "@/components/pcp/SenhaGestorDialog";
+import SenhaGestorDialog from "@/components/pcp/SenhaGestorDialog"; import BarraAcoesLotePcp from "@/components/pcp/BarraAcoesLotePcp";
 import ViewModeToggle from "@/components/ui/ViewModeToggle";
 import { salvarCacheLocal, obterCacheLocal } from "@/lib/offlineStorage";
 import { useFilial } from "@/contexts/FilialContext";
@@ -51,7 +51,7 @@ import useDistribuicaoPcp from "@/hooks/useDistribuicaoPcp"; import useProgramac
 import useFilaPaginada from "@/hooks/useFilaPaginada";
 import FilaPagination from "@/components/pcp/FilaPagination";
 import { montarConsultaPcp, buscarOpsDasOfs, assinaturaIds, filtrarPedidosPcp } from "@/lib/consultaFilaPcp"; import useFecharProduzidosPcp from "@/hooks/useFecharProduzidosPcp"; import useReconciliarDistribuicaoPcp from "@/hooks/useReconciliarDistribuicaoPcp"; import { pedidoComProducaoIniciada, pedidoNaoDistribuido, pedidoDistribuidoNaMaquina, OPCOES_MES } from "@/lib/filtroStatusPcp"; import { mesChegadaPcp } from "@/lib/filtroMesChegadaPcp";
-import { getPesoOrdenacaoPrioridade, formatarDataProgramadaAmigavel, hasPrioridadeDefinida, montarUpdatesPrioridade, normalizarPrioridadeNivelNumerico } from "@/lib/prioridadeHelper";
+import { getPesoOrdenacaoPrioridade, formatarDataProgramadaAmigavel, hasPrioridadeDefinida, montarUpdatesPrioridade, normalizarPrioridadeNivelNumerico } from "@/lib/prioridadeHelper"; import { finalizarPedidos100Pcp } from "@/lib/finalizarPedidos100Pcp";
 import ModalPrioridadeObrigatoria from "@/components/pcp/ModalPrioridadeObrigatoria";
 import EtiquetasPedidoFinalizadoModal from "@/components/pcp/EtiquetasPedidoFinalizadoModal";
 import { verificarEstoquePedido } from "@/lib/estoqueMaterialHelper";
@@ -752,77 +752,12 @@ export default function CentralPCP() {
   const confirmarFinalizar100 = async () => {
     if (!finalizarPendentes?.length) return;
     try {
-      const agoraIso = new Date().toISOString();
       const { label: loginReal } = await obterLoginUsuarioAtual(filialCtx?.user);
-      const origemAcao = "Central PCP (100%)";
-
-      await Promise.all(finalizarPendentes.map(async (pedido) => {
-        const itens = parseItensPedido(pedido.itens_json).map(i => ({
-          ...i,
-          concluido: true,
-          status: "concluido",
-          status_detalhado: "Concluído"
-        }));
-
-        const nivelNum = normalizarPrioridadeNivelNumerico(
-          pedido.prioridade_nivel,
-          pedido.tipo_prioridade || (pedido.is_rota ? "ROTA" : pedido.cliente_retira_agora ? "RETIRA_AGORA" : null)
-        );
-
-        const historicoAtualizado = anexarLogAuditoriaPcp(pedido.historico_log, {
-          data: agoraIso,
-          acao: "conclusao_manual_pcp",
-          usuario: loginReal,
-          origem: origemAcao,
-          detalhes: "Pedido finalizado 100% manualmente pela Central PCP.",
-        });
-
-        const atualizado = await base44.entities.PedidoOdoo.update(pedido.id, {
-          ...(itens.length ? { itens_json: JSON.stringify(itens) } : {}),
-          percentual_concluido: 100,
-          status_pcp: "concluido",
-          data_conclusao: agoraIso,
-          finalizado_por: loginReal,
-          finalizado_origem: origemAcao,
-          historico_log: historicoAtualizado,
-          ...(typeof nivelNum === "number" && !isNaN(nivelNum) ? { prioridade_nivel: nivelNum } : {})
-        });
-
-        // 1. Notifica o Odoo ERP imediatamente como CONCLUÍDO (100%)
-        try {
-          await notificarStatus(
-            {
-              ...pedido,
-              ...atualizado,
-              percentual_concluido: 100,
-              status_pcp: "concluido",
-              itens_json: JSON.stringify(itens)
-            },
-            "concluido",
-            {
-              percentual_concluido: 100,
-              status_novo: "concluido",
-              usuario: loginReal,
-              item_nome: `Pedido #${pedido.numero_pedido}`
-            }
-          );
-        } catch (notifErr) {
-          console.warn("[CentralPCP] Falha ao notificar Odoo em finalizar 100%:", notifErr);
-        }
-
-        // 2. Finaliza OPs locais vinculadas na fábrica (Telhas, C&D e Desbobinador)
-        try {
-          await finalizarOpsDoPedido({ pedido, usuario: loginReal });
-        } catch (opErr) {
-          console.warn("[CentralPCP] Falha ao finalizar OPs locais:", opErr);
-        }
-
-        return atualizado;
-      }));
+      const total = await finalizarPedidos100Pcp(finalizarPendentes, { usuario: loginReal });
 
       toast({
         title: "Pedido finalizado e enviado ao Odoo!",
-        description: `${finalizarPendentes.length} OF(s) marcada(s) como 100% concluída(s) e notificadas no Odoo ERP.`
+        description: `${total} OF(s) marcada(s) como 100% concluída(s) e notificadas no Odoo ERP.`
       });
       queryClient.invalidateQueries({ queryKey: ["pedidos-odoo-pcp"] });
       queryClient.invalidateQueries({ queryKey: ["pedidos"] });
@@ -3233,113 +3168,27 @@ export default function CentralPCP() {
       }} />
 
       {/* Barra Flutuante de Ações em Lote */}
-      {selecionados.size > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-slate-900/95 dark:bg-slate-900/95 backdrop-blur-md text-white px-4 py-2.5 rounded-2xl shadow-2xl border border-slate-700 flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom-5 duration-200 max-w-4xl w-[94%] sm:w-auto flex-wrap sm:flex-nowrap justify-between">
-          <div className="flex items-center gap-2 pr-3 border-r border-slate-700">
-            <span className="w-2 h-2 rounded-full bg-orange-500 animate-ping" />
-            <span className="text-xs font-bold text-slate-200 whitespace-nowrap">
-              {selecionados.size} {selecionados.size === 1 ? "selecionada" : "selecionadas"}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {/* Distribuir */}
-            <Button
-              size="sm"
-              disabled={distribuindo}
-              onClick={() => {
-                const lista = (pedidos || []).filter(p => selecionados.has(p.id) && (!p.status_pcp || ["pendente_distribuicao", "pendente"].includes(p.status_pcp)));
-                if (lista.length === 0) {
-                  toast({ title: "Nenhuma das ordens selecionadas está pendente de distribuição." });
-                  return;
-                }
-                handleDistribuirLoteComPrioridade(lista);
-              }}
-              className="bg-orange-500 hover:bg-orange-600 text-white text-xs h-7 px-2.5 font-bold gap-1"
-              title="Distribuir ordens pendentes selecionadas para produção"
-            >
-              <Send className="w-3 h-3" />
-              <span>Distribuir</span>
-            </Button>
-
-            {/* Prioridades rápidas */}
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => handleDefinirPrioridadeLote("RETIRA_AGORA")}
-              className="bg-red-600/30 hover:bg-red-600/50 text-red-200 border-red-500/60 text-xs h-7 px-2.5 font-bold animate-pulse"
-              title="Definir CLIENTE RETIRA AGORA para as selecionadas"
-            >
-              ⚡ Retira Agora
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => handleDefinirPrioridadeLote("ROTA")}
-              className="bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border-indigo-500/40 text-xs h-7 px-2.5 font-bold"
-              title="Definir ROTA para as selecionadas"
-            >
-              🚚 Rota
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => handleDefinirPrioridadeLote("PRIORIDADE")}
-              className="bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border-amber-500/40 text-xs h-7 px-2.5 font-bold"
-              title="Definir PRIORIDADE para as selecionadas"
-            >
-              ⭐ Prioridade
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => handleDefinirPrioridadeLote(null)}
-              className="bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700 text-xs h-7 px-2 font-bold"
-              title="Remover prioridade (Fila Normal)"
-            >
-              Normal
-            </Button>
-
-            {/* Sincronizar Odoo */}
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={sincronizandoOdoo}
-              onClick={() => {
-                const lista = (pedidos || []).filter(p => selecionados.has(p.id));
-                handleSincronizarLoteOdoo(lista);
-              }}
-              className="bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border-emerald-500/40 text-xs h-7 px-2 font-bold gap-1"
-              title="Sincronizar status das selecionadas com o Odoo"
-            >
-              <RefreshCw className={`w-3 h-3 ${sincronizandoOdoo ? "animate-spin" : ""}`} />
-              <span>Odoo</span>
-            </Button>
-
-            {/* Apagar */}
-            <Button
-              size="sm"
-              variant="destructive"
-              disabled={excluindo}
-              onClick={solicitarExclusaoSelecionadas}
-              className="bg-red-600 hover:bg-red-700 text-white text-xs h-7 px-2 font-bold"
-              title="Excluir selecionadas"
-            >
-              <Trash2 className="w-3 h-3" />
-            </Button>
-
-            {/* Limpar seleção */}
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => setSelecionados(new Set())}
-              className="text-slate-400 hover:text-white text-xs h-7 px-2"
-            >
-              Desmarcar
-            </Button>
-          </div>
-        </div>
-      )}
+      <BarraAcoesLotePcp
+        quantidade={selecionados.size}
+        pedidosSelecionados={(pedidos || []).filter(p => selecionados.has(p.id))}
+        podeFinalizar={(p) => !isPedidoConcluido(p) && !isPedidoEntregue(p)}
+        distribuindo={distribuindo}
+        onDistribuir={() => {
+          const lista = (pedidos || []).filter(p => selecionados.has(p.id) && (!p.status_pcp || ["pendente_distribuicao", "pendente"].includes(p.status_pcp)));
+          if (lista.length === 0) {
+            toast({ title: "Nenhuma das ordens selecionadas está pendente de distribuição." });
+            return;
+          }
+          handleDistribuirLoteComPrioridade(lista);
+        }}
+        onPrioridade={handleDefinirPrioridadeLote}
+        sincronizandoOdoo={sincronizandoOdoo}
+        onSincronizar={() => handleSincronizarLoteOdoo((pedidos || []).filter(p => selecionados.has(p.id)))}
+        excluindo={excluindo}
+        onExcluir={solicitarExclusaoSelecionadas}
+        onDesmarcar={() => setSelecionados(new Set())}
+        usuario={filialCtx?.user}
+      />
 
       {/* 🔒 Modal Obrigatório de Definição de Prioridade antes da Distribuição */}
       <ModalPrioridadeObrigatoria
