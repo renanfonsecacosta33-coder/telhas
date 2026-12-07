@@ -15,7 +15,8 @@ export async function localizarOfDaOp(op) {
   return page.items[0];
 }
 
-export async function sincronizarStatusOpPcp(op, usuario = "Operador") {
+export async function sincronizarStatusOpPcp(op, usuario = "Operador", opcoes = {}) {
+  const { maquinaPainel = "" } = opcoes || {};
   const pedido = await localizarOfDaOp(op);
   if (!pedido) return;
   const itens = getItens(pedido);
@@ -51,8 +52,21 @@ export async function sincronizarStatusOpPcp(op, usuario = "Operador") {
   if (!fontes.some(o => o.id === op.id)) fontes.push(op);
   const valido = fontes.filter(o => opDaMesmaOf(o, pedido) || o.id === op.id);
   const atualizadoPedido = { ...pedido, itens_json: buildItensJson(itens) };
-  const percentual = calcularProgressoRealPedido(atualizadoPedido, valido);
-  const statusPcp = percentual >= 100 ? "concluido" : valido.some(o => ["em_producao", "pausado", "aguardando_colagem"].includes(o.status)) ? "em_producao" : "distribuido";
+  let percentual = calcularProgressoRealPedido(atualizadoPedido, valido);
+  // Trava anti-fechamento prematuro: se a OP recém-salva ainda aguarda etapa seguinte (ex.: Colagem/Bandeja)
+  // ou há qualquer OP válida desta OF ainda aberta, o pedido NÃO pode fechar em 100% concluído.
+  const opAindaTemEtapaSeguinte = ["aguardando_colagem", "pendente", "em_producao", "pausado"].includes(
+    String(op.status || "").toLowerCase()
+  );
+  if (opAindaTemEtapaSeguinte && percentual >= 100) {
+    percentual = String(op.status || "").toLowerCase() === "aguardando_colagem" ? 85 : 95;
+  }
+  const statusPcp =
+    !opAindaTemEtapaSeguinte && percentual >= 100
+      ? "concluido"
+      : valido.some(o => ["em_producao", "pausado", "aguardando_colagem"].includes(o.status))
+        ? "em_producao"
+        : "distribuido";
   const fotoGeralOp = op.foto_finalizacao_url || op.foto_etapa1_url || (Array.isArray(varsOp) ? varsOp.find(v => v.foto_item_url)?.foto_item_url : null);
   const nivelPrioridadeNumerico = normalizarPrioridadeNivelNumerico(
     pedido.prioridade_nivel,
@@ -62,7 +76,12 @@ export async function sincronizarStatusOpPcp(op, usuario = "Operador") {
   const agoraIso = new Date().toISOString();
   const operadorInformado = op.operador_fim || op.operador_finalizacao || op.operador || usuario;
   const { label: loginReal } = await obterLoginUsuarioAtual(null, operadorInformado);
-  const origemMaquina = op.maquina ? `Máquina ${op.maquina}` : "Chão de Fábrica";
+  const maqRealPainel = String(maquinaPainel || op.maquina || "").trim();
+  const origemMaquina = maqRealPainel ? `Máquina ${maqRealPainel}` : "Chão de Fábrica";
+  const detalheMaquina =
+    maquinaPainel && op.maquina && String(maquinaPainel).toUpperCase() !== String(op.maquina).toUpperCase()
+      ? `Pedido concluído 100% no painel ${maquinaPainel} (OP em ${op.maquina}).`
+      : `Pedido concluído 100% ao finalizar OP na ${origemMaquina}.`;
 
   const extraConclusao =
     statusPcp === "concluido" && pedido.status_pcp !== "concluido"
@@ -75,7 +94,7 @@ export async function sincronizarStatusOpPcp(op, usuario = "Operador") {
             acao: "conclusao_maquina",
             usuario: loginReal,
             origem: origemMaquina,
-            detalhes: `Pedido concluído 100% ao finalizar OP na ${origemMaquina}.`,
+            detalhes: detalheMaquina,
           }),
         }
       : {};

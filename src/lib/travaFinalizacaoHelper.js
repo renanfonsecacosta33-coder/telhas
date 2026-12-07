@@ -10,6 +10,7 @@
 
 import { base44 } from "@/api/base44Client";
 import { sincronizarStatusOpPcp } from "@/lib/sincronizarOpPcpSeguro";
+import { podeAutoCurarOpNoPainel } from "@/lib/isolamentoMaquinaHelper";
 
 const STORAGE_KEY = "ajl_trava_ops_finalizadas_v1";
 const SETE_DIAS_MS = 7 * 24 * 60 * 60 * 1000;
@@ -90,13 +91,15 @@ export function removerTravaFinalizacaoLocal(pedidoId) {
  * Sem isso a OP some da fila do operador mas continua aberta no PCP.
  * Retorna quantas OPs foram recuperadas.
  */
-export async function autoCurarFinalizacoesPendentes(pedidos = []) {
+export async function autoCurarFinalizacoesPendentes(pedidos = [], maquinaPainel = "") {
   const mapa = getMapaFinalizacoesLocais();
   const pendentes = (pedidos || []).filter((p) => {
     if (!p || !p.id) return false;
     const info = mapa[String(p.id)];
     if (!info || String(info.status) !== "finalizado") return false;
-    return ["em_producao", "pausado", "aguardando_colagem"].includes(String(p.status || "").toLowerCase());
+    // Isolamento estrito: só recupera OPs que ainda pertencem ativamente a este painel
+    // e que estão em em_producao/pausado (nunca pula aguardando_colagem nem outra máquina!)
+    return podeAutoCurarOpNoPainel(p, maquinaPainel || info.maquina || p.maquina, info);
   });
   if (!pendentes.length) return 0;
 
@@ -112,8 +115,8 @@ export async function autoCurarFinalizacoesPendentes(pedidos = []) {
         operador: info.operador || "Operador",
         acao: "finalizacao",
         acao_label: "Finalizou Pedido",
-        detalhes: `Finalização recuperada automaticamente (${info.maquina || pedido.maquina || "máquina"})`,
-        maquina: info.maquina || pedido.maquina || "",
+        detalhes: `Finalização recuperada automaticamente (${maquinaPainel || info.maquina || pedido.maquina || "máquina"})`,
+        maquina: maquinaPainel || info.maquina || pedido.maquina || "",
       });
       const salvo = await base44.entities.Pedido.update(pedido.id, {
         status: "finalizado",
@@ -127,7 +130,11 @@ export async function autoCurarFinalizacoesPendentes(pedidos = []) {
       });
       curadas++;
       try {
-        await sincronizarStatusOpPcp(salvo || { ...pedido, status: "finalizado" }, info.operador || "Auto-cura");
+        await sincronizarStatusOpPcp(
+          salvo || { ...pedido, status: "finalizado" },
+          info.operador || "Auto-cura",
+          { maquinaPainel: maquinaPainel || info.maquina || pedido.maquina }
+        );
       } catch (e) {
         console.warn("[Auto-cura] OP finalizada; sincronização com o PCP pendente:", e);
       }
@@ -189,12 +196,19 @@ export function isOpFinalizadaComprovada(pedido, maquinaAtual) {
     return true;
   }
 
-  // 2. Trava no localStorage deste dispositivo
+  // 2. Trava no localStorage deste dispositivo (escopada à máquina onde foi concluída)
   const mapa = getMapaFinalizacoesLocais();
   const infoLocal = mapa[String(pedido.id)];
   if (infoLocal) {
     const mPainelNorm = normMaq(maquinaAtual);
-    if (!mPainelNorm || !infoLocal.maquina_norm || infoLocal.maquina_norm === mPainelNorm || infoLocal.status === "finalizado") {
+    const infoMaqNorm = normMaq(infoLocal.maquina_norm || infoLocal.maquina);
+    if (infoLocal.status === "finalizado") {
+      if (!mPainelNorm || !infoMaqNorm || infoMaqNorm === mPainelNorm) {
+        return true;
+      }
+    } else if (mPainelNorm && infoMaqNorm && infoMaqNorm === mPainelNorm) {
+      // Etapa intermediária concluída (ex.: TP-40 -> BANDEJA ou TP-40 -> COLAGEM):
+      // só marca como concluída na máquina de origem, nunca na próxima máquina!
       return true;
     }
   }

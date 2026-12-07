@@ -53,10 +53,15 @@ import PedidoMiniCard from "@/components/producao/PedidoMiniCard";
 import MaquinaSwitcherAdmin from "@/components/maquinas/MaquinaSwitcherAdmin";
 import {
   isOpFinalizadaComprovada,
+  getMapaFinalizacoesLocais,
   registrarFinalizacaoLocal,
   removerTravaFinalizacaoLocal,
   autoCurarFinalizacoesPendentes
 } from "@/lib/travaFinalizacaoHelper";
+import {
+  opPertenceAtivamenteAoPainel,
+  podeAutoCurarOpNoPainel
+} from "@/lib/isolamentoMaquinaHelper";
 
 
 const STATUS_LABELS_TELHAS = {
@@ -237,15 +242,15 @@ export default function MaquinaPanel({ maquina }) {
   }, [refetch]);
 
   // 🛡️ AUTO-CURA CONTRA REGRESSÃO DE ESTADO APÓS RELOAD / PUBLICAÇÃO:
-  // Se qualquer pedido retornar do backend como 'em_producao' ou 'pausado',
-  // mas for comprovadamente finalizado (por trava local, histórico de finalização ou foto de conclusão),
-  // cura imediatamente o cache em memória (congelando o cronômetro) e sincroniza com o banco Base44.
+  // Isolamento estrito: só atua em OPs que AINDA pertencem ativamente a esta máquina
+  // e possuem prova inequívoca de finalização TERMINAL nesta mesma máquina.
+  // Jamais sobrescreve OPs que já avançaram para BANDEJA, COLAGEM ou CUMEEIRA!
   useEffect(() => {
     if (!todosPedidos || todosPedidos.length === 0) return;
-    const inconsistentes = todosPedidos.filter(p => {
-      const estaAtivoNoBanco = p.status === "em_producao" || p.status === "pausado";
-      return estaAtivoNoBanco && isOpFinalizadaComprovada(p, maquina);
-    });
+    const mapaLocal = getMapaFinalizacoesLocais();
+    const inconsistentes = todosPedidos.filter(p =>
+      podeAutoCurarOpNoPainel(p, maquina, mapaLocal[String(p.id)])
+    );
 
     if (inconsistentes.length > 0) {
       // Corrige na memória no mesmo ciclo de render
@@ -289,7 +294,7 @@ export default function MaquinaPanel({ maquina }) {
   useEffect(() => {
     if (autoCuraExecutada.current || !todosPedidos || todosPedidos.length === 0) return;
     autoCuraExecutada.current = true;
-    autoCurarFinalizacoesPendentes(todosPedidos)
+    autoCurarFinalizacoesPendentes(todosPedidos, maquina)
       .then((curadas) => {
         if (curadas > 0) {
           toast.success(`${curadas} finalização(ões) recuperada(s) e enviada(s) ao PCP`);
@@ -300,7 +305,7 @@ export default function MaquinaPanel({ maquina }) {
         }
       })
       .catch(() => {});
-  }, [todosPedidos, queryClient, refetch]);
+  }, [todosPedidos, maquina, queryClient, refetch]);
 
   // Localiza pedido alvo se a navegação veio com parâmetros de foco da busca/rastreamento
   const pedidoAlvoFoco = useMemo(() => {
@@ -605,7 +610,11 @@ export default function MaquinaPanel({ maquina }) {
     onSuccess: async (resultadoServidor, variables) => {
       if (["em_producao", "pausado", "aguardando_colagem", "finalizado"].includes(variables.data.status)) {
         try {
-          await sincronizarStatusOpPcp(resultadoServidor, user?.full_name || user?.email);
+          await sincronizarStatusOpPcp(
+            resultadoServidor,
+            user?.full_name || user?.email,
+            { maquinaPainel: maquina }
+          );
           queryClient.invalidateQueries({ queryKey: ["pedidos-odoo-pcp"] });
           queryClient.invalidateQueries({ queryKey: ["resumo-pcp"] });
         } catch (e) { toast.error("Produção salva; sincronização com PCP pendente", { description: e.message }); }
@@ -1297,15 +1306,21 @@ export default function MaquinaPanel({ maquina }) {
     return Array.from(set).sort();
   }, [pedidos]);
 
-  // OP que está rodando agora nesta máquina
-  const opRodando = pedidosDia.find(p => p.status === "em_producao");
+  // OP que está rodando agora EXCLUSIVAMENTE nesta máquina (nunca rouba cronômetro da BANDEJA/COLAGEM)
+  const opRodando = pedidosAtivosDia.find(
+    p => p.status === "em_producao" && opPertenceAtivamenteAoPainel(p, maquina)
+  );
 
-  // Pedidos ativos (em produção ou pausados) para o botão de expediente
-  const pedidosAtivosExpediente = pedidosDia.filter(p => p.status === "em_producao" || p.status === "pausado");
+  // Pedidos ativos EXCLUSIVAMENTE nesta máquina (em produção ou pausados) para o botão de expediente
+  const pedidosAtivosExpediente = pedidosAtivosDia.filter(
+    p => (p.status === "em_producao" || p.status === "pausado") && opPertenceAtivamenteAoPainel(p, maquina)
+  );
 
-  // Pausar todas as OPs ativas (para o botão de finalizar expediente)
+  // Pausar todas as OPs ativas EXCLUSIVAMENTE desta máquina (nunca pausa OPs de outras máquinas)
   const pausarTodasOPs = async () => {
-    const ativas = pedidosDia.filter(p => p.status === "em_producao");
+    const ativas = pedidosAtivosDia.filter(
+      p => p.status === "em_producao" && opPertenceAtivamenteAoPainel(p, maquina)
+    );
     for (const p of ativas) {
       let prodSeg = p.tempo_producao_seg || 0;
       if (p.inicio_producao_ts) {

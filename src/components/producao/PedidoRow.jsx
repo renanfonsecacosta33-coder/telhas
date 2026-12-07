@@ -34,6 +34,7 @@ import { isTelhaBandeja, verificarStatusComponentesBandeja } from "@/lib/bandeja
 import { useRegrasProducao } from "@/lib/regrasProducao";
 import { detectarTipoProdutoTelha, detectarEPSTelha, detectarMaquinaTelha } from "@/lib/pedidoOdooHelper";
 import { isOpFinalizadaComprovada, registrarFinalizacaoLocal } from "@/lib/travaFinalizacaoHelper";
+import { opPertenceAtivamenteAoPainel } from "@/lib/isolamentoMaquinaHelper";
 
 
 
@@ -796,17 +797,27 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
   const mAtualNorm = maquinaNorm(p.maquina);
   const mPainelNorm = maquinaNorm(maquina);
   const mOrigemNorm = maquinaNorm(p.maquina_origem);
-  const isPainelColagem = mPainelNorm === "COLAGEM" || mAtualNorm === "COLAGEM" || p.status === "aguardando_colagem"; const permiteFotoFinalizacao = false; // Fotos de finalização desativadas em todas as etapas
+  const isPainelColagem = mPainelNorm === "COLAGEM";
+  const opPertenceAEstePainel = opPertenceAtivamenteAoPainel(pOriginal || p, maquina);
+  const permiteFotoFinalizacao = false; // Fotos de finalização desativadas em todas as etapas
   const precisaColagem = temEpsReal && !isPainelColagem;
   // TELHA BANDEJA: fluxo multi-etapa sequencial estrito (TP-40/Colonial → BANDEJA → COLAGEM)
   const isBandejaMultiEtapa = isTelhaBandeja(p);
   const proximaEtapaBandeja = isBandejaMultiEtapa ? proximaMaquinaFluxo("TELHA BANDEJA", p.maquina) : null;
+
+  const garantirOpNoPainelAtual = () => {
+    if (opPertenceAEstePainel) return true;
+    const maqDestino = pOriginal?.maquina || p.maquina || "outra máquina";
+    toast.warning(`Esta OP já está na máquina ${maqDestino}. Opere-a no painel da ${maqDestino}.`);
+    return false;
+  };
 
   // Indica se este pedido foi tirado/perfilado nesta máquina e seguiu para a colagem/próxima etapa
   const isPerfiladoNestaMaquina = Boolean(
     mPainelNorm &&
     mPainelNorm !== "COLAGEM" && mPainelNorm !== "CUMEEIRA" &&
     (
+      !opPertenceAEstePainel ||
       mAtualNorm === "COLAGEM" ||
       p.status === "aguardando_colagem" ||
       p.perfilacao_concluida ||
@@ -1099,6 +1110,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
   };
 
   const handleConfirmarFinalizacaoItem = async ({ itemIndex, metragemReal, fotoUrl, observacao }) => {
+    if (!garantirOpNoPainelAtual()) return;
     let vars = [];
     try { vars = JSON.parse(p.variacoes_telhas || "[]"); } catch { vars = []; }
     if (!vars[itemIndex]) return;
@@ -1166,7 +1178,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
       playFinishSound();
       registrarFinalizacaoLocal(p.id, {
         numero_pedido: p.numero_pedido,
-        maquina: pBandeja ? "BANDEJA" : "COLAGEM",
+        maquina: maquina || p.maquina,
         status: pBandeja ? "pendente" : "aguardando_colagem",
         data_finalizacao: hojeStr
       });
@@ -1222,9 +1234,10 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
 
   const handleConfirmarInicio = async () => {
     setConfirmarInicioOpen(false);
+    if (!garantirOpNoPainelAtual()) return;
 
     // 1. Se já existe OP rodando nesta máquina, pausa a anterior para manter tempos corretos
-    if (opRodando && opRodando.id !== p.id && opRodando.status === "em_producao") {
+    if (opRodando && opRodando.id !== p.id && opRodando.status === "em_producao" && opPertenceAtivamenteAoPainel(opRodando, maquina)) {
       try {
         let prodSeg = opRodando.tempo_producao_seg || 0;
         if (opRodando.inicio_producao_ts) {
@@ -1394,6 +1407,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
   };
 
   const handleFinalizar = () => {
+    if (!garantirOpNoPainelAtual()) return;
     // Inicializa o operador de finalização com o operador ativo na OP
     setOperadorFinalizacao(p.operador || p.operador_inicio || "");
 
@@ -1449,6 +1463,10 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
   };
 
   const confirmarFinalizacao = async () => {
+    if (!garantirOpNoPainelAtual()) {
+      setMetragemDialog(false);
+      return;
+    }
     const metragemRealNum = Number(metragemReal) || 0;
     if (metragemRealNum <= 0) {
       alert("Informe a metragem real (maior que 0)");
@@ -1480,8 +1498,8 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
         } catch {}
       }
 
-      // ── COLAGEM: desconta isopor e finaliza (NÃO desconta bobinas aqui) ──
-      if (p.maquina === "COLAGEM" || isPainelColagem) {
+      // ── COLAGEM: somente executável quando o operador está no painel COLAGEM ──
+      if (isPainelColagem) {
         let colagSeg = p.tempo_colagem_seg || 0;
         if (p.inicio_producao_ts) {
           colagSeg += Math.floor((Date.now() - new Date(p.inicio_producao_ts).getTime()) / 1000);
@@ -1671,7 +1689,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
         }
         registrarFinalizacaoLocal(p.id, {
           numero_pedido: p.numero_pedido,
-          maquina: "BANDEJA",
+          maquina: maquina || p.maquina,
           status: "pendente",
           data_finalizacao: hojeStr,
           tempo_producao_seg: prodSeg,
@@ -1720,7 +1738,7 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
         }
         registrarFinalizacaoLocal(p.id, {
           numero_pedido: p.numero_pedido,
-          maquina: "COLAGEM",
+          maquina: maquina || p.maquina,
           status: "aguardando_colagem",
           data_finalizacao: hojeStr,
           tempo_producao_seg: prodSeg,
