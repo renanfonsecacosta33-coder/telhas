@@ -39,6 +39,7 @@ import { normalizarTextoBusca, calcularFiltrosTipoECor, pedidoAtendeFiltroTipoEC
 import TimerProducao from "@/components/producao/TimerProducao";
 import MonitorOciosidadeMaquina from "@/components/maquinas/MonitorOciosidadeMaquina";
 import { isOperadorDestaMaquina } from "@/lib/somPermissaoHelper";
+import { buscarPedidosConcluidosPcp, enriquecerOpsComStatusPcp } from "@/lib/opFinalizadaNoPcpHelper";
 import { enfileirarAcaoOffline, purgarIdDoCacheLocal } from "@/lib/offlineStorage";
 import { calcularMetrosPedido } from "@/lib/metrosHelper";
 import useFilaPaginada from "@/hooks/useFilaPaginada";
@@ -101,6 +102,8 @@ export function isPedidoTotalmenteConcluido(p) {
  */
 export function isPedidoConcluidoNaMaquina(p, maquina) {
   if (!p) return false;
+  // 🔒 Finalizado na Central PCP = finalizado na máquina (some da fila do operador)
+  if (p._finalizadoPcp) return true;
   // 🛡️ TRAVA DEFINITIVA ANTI-REGRESSÃO: se a OP já foi finalizada localmente ou tem histórico/marcação de término
   if (isOpFinalizadaComprovada(p, maquina)) return true;
   if (isPedidoTotalmenteConcluido(p)) return true;
@@ -222,7 +225,25 @@ export default function MaquinaPanel({ maquina }) {
     ]
   };
   const filaMaquina = useFilaPaginada({ entidade: "Pedido", query: consultaMaquina, prefixo: "pedidos", sort: "data", limit: 250 });
-  const { data: todosPedidos = [], isLoading, isFetching, refetch } = filaMaquina;
+  const { data: pedidosBrutos = [], isLoading, isFetching, refetch } = filaMaquina;
+
+  // 🔒 Finalizado na Central PCP = finalizado nas máquinas.
+  // Se a OF correspondente já fechou 100% no PCP, a OP aparece como finalizada
+  // e sai da fila do operador (não pode mais ser iniciada/produzida).
+  const numerosOpsKey = useMemo(
+    () => [...new Set((pedidosBrutos || []).map(p => p.numero_pedido).filter(Boolean))].sort().join("|"),
+    [pedidosBrutos]
+  );
+  const { data: pedidosConcluidosPcp = [] } = useQuery({
+    queryKey: ["pcp-concluidos-ops", numerosOpsKey],
+    queryFn: () => buscarPedidosConcluidosPcp(pedidosBrutos),
+    enabled: Boolean(numerosOpsKey),
+    staleTime: 30000,
+  });
+  const todosPedidos = useMemo(
+    () => enriquecerOpsComStatusPcp(pedidosBrutos, pedidosConcluidosPcp),
+    [pedidosBrutos, pedidosConcluidosPcp]
+  );
 
   // Inscrição em tempo real para novos pedidos ou atualizações nas perfiladeiras/colagem
   useEffect(() => {
@@ -1372,6 +1393,7 @@ export default function MaquinaPanel({ maquina }) {
               refetch();
               queryClient.invalidateQueries({ queryKey: ["pedidos"] });
               queryClient.invalidateQueries({ queryKey: ["pedidos-maquina", maquina] });
+              queryClient.invalidateQueries({ queryKey: ["pcp-concluidos-ops"] });
               toast.success("Pedidos sincronizados!");
             }}
             disabled={isFetching}
