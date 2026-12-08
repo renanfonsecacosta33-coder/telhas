@@ -1,0 +1,125 @@
+{
+  "type": "object",
+  "name": "CandidatoRecrutamento",
+  "properties": {
+    "vaga_id": {
+      "type": "string",
+      "description": "ID da VagaRecrutamento associada"
+    },
+    "nome": {
+      "type": "string",
+      "description": "Nome completo do candidato"
+    },
+    "email": {
+      "type": "string",
+      "description": "E-mail de contato"
+    },
+    "whatsapp": {
+      "type": "string",
+      "description": "WhatsApp/telefone do candidato"
+    },
+    "cidade": {
+      "type": "string",
+      "description": "Cidade/UF do candidato"
+    },
+    "origem": {
+      "type": "string",
+      "description": "Origem do candidato (Upload Manual, LinkedIn, Indica\u00e7\u00e3o, etc.)",
+      "default": "Upload Manual"
+    },
+    "etapa": {
+      "type": "string",
+      "description": "Etapa atual do candidato no funil de sele\u00e7\u00e3o",
+      "enum": [
+        "triagem",
+        "prova_enviada",
+        "prova_concluida",
+        "entrevista",
+        "aprovado",
+        "reprovado",
+        "banco_talentos"
+      ],
+      "default": "triagem"
+    },
+    "curriculo_url": {
+      "type": "string",
+      "description": "URL p\u00fablica do PDF do curr\u00edculo no storage"
+    },
+    "curriculo_nome": {
+      "type": "string",
+      "description": "Nome original do arquivo de curr\u00edculo"
+    },
+    "curriculo_analise_json": {
+      "type": "string",
+      "description": "JSON com an\u00e1lise completa do curr\u00edculo pela IA, pontos fortes, alertas e prompt injection"
+    },
+    "perguntas_exclusivas_json": {
+      "type": "string",
+      "description": "JSON array com perguntas exclusivas do candidato (destino: ao_vivo ou online)"
+    },
+    "ficha_entrevista_json": {
+      "type": "string",
+      "description": "JSON com notas dos crit\u00e9rios da ficha, respostas padr\u00e3o e anota\u00e7\u00f5es da entrevista ao vivo"
+    },
+    "token_prova": {
+      "type": "string",
+      "description": "Token secreto \u00fanico para o link p\u00fablico /prova/:token"
+    },
+    "status_prova": {
+      "type": "string",
+      "description": "Status da prova pr\u00e1tica online do candidato",
+      "enum": [
+        "nao_iniciada",
+        "em_andamento",
+        "concluida",
+        "reaberta"
+      ],
+      "default": "nao_iniciada"
+    },
+    "nota_curriculo": {
+      "type": "number",
+      "description": "Score de ader\u00eancia do curr\u00edculo pela IA (0 a 100)",
+      "default": 0
+    },
+    "nota_prova": {
+      "type": "number",
+      "description": "Nota consolidada da prova pr\u00e1tica (escala 0 a 30)",
+      "default": 0
+    },
+    "nota_entrevista": {
+      "type": "number",
+      "description": "Pontua\u00e7\u00e3o total da ficha de entrevista ao vivo (escala 0 a 30)",
+      "default": 0
+    },
+    "score_final": {
+      "type": "number",
+      "description": "\u00cdndice geral ponderado para ranking (0 a 100)",
+      "default": 0
+    },
+    "nivel_suspeita_cola": {
+      "type": "string",
+      "description": "N\u00edvel de alerta da telemetria anti-cola",
+      "enum": [
+        "baixo",
+        "medio",
+        "alto"
+      ],
+      "default": "baixo"
+    },
+    "prompt_injection_detectado": {
+      "type": "boolean",
+      "description": "Indica se foi detectada tentativa de manipula\u00e7\u00e3o de IA no curr\u00edculo",
+      "default": false
+    }
+  },
+  "required": [
+    "vaga_id",
+    "nome"
+  ],
+  "rls": {
+    "create": null,
+    "read": null,
+    "update": null,
+    "delete": null
+  }
+}

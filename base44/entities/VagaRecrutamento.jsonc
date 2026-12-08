@@ -1,0 +1,88 @@
+{
+  "type": "object",
+  "name": "VagaRecrutamento",
+  "properties": {
+    "titulo": {
+      "type": "string",
+      "description": "T\u00edtulo da vaga (ex: Analista de Sistemas & Opera\u00e7\u00f5es \u2014 Presencial AJL)"
+    },
+    "codigo_slug": {
+      "type": "string",
+      "description": "Identificador amig\u00e1vel da vaga"
+    },
+    "setor": {
+      "type": "string",
+      "description": "Setor ou \u00e1rea da empresa",
+      "default": "Tecnologia & Processos / PCP"
+    },
+    "modelo_trabalho": {
+      "type": "string",
+      "description": "Modelo de atua\u00e7\u00e3o",
+      "enum": [
+        "Presencial",
+        "H\u00edbrido",
+        "Home Office"
+      ],
+      "default": "Presencial"
+    },
+    "status": {
+      "type": "string",
+      "description": "Status atual da vaga",
+      "enum": [
+        "aberta",
+        "pausada",
+        "encerrada"
+      ],
+      "default": "aberta"
+    },
+    "descricao_contexto": {
+      "type": "string",
+      "description": "Contexto detalhado da vaga utilizado pela IA na triagem de curr\u00edculos"
+    },
+    "requisitos_obrigatorios": {
+      "type": "string",
+      "description": "Lista de requisitos obrigat\u00f3rios e diferenciais"
+    },
+    "instrucoes_candidato": {
+      "type": "string",
+      "description": "Texto de boas-vindas e orienta\u00e7\u00f5es exibidas antes de iniciar a prova"
+    },
+    "tempo_limite_min": {
+      "type": "number",
+      "description": "Tempo limite sugerido da prova online em minutos",
+      "minimum": 5,
+      "default": 30
+    },
+    "pontuacao_minima_aprovacao": {
+      "type": "number",
+      "description": "Pontua\u00e7\u00e3o m\u00ednima recomendada na ficha de entrevista (escala 0 a 30)",
+      "minimum": 0,
+      "default": 22
+    },
+    "questoes_prova_json": {
+      "type": "string",
+      "description": "JSON array com as quest\u00f5es oficiais da prova pr\u00e1tica e gabaritos"
+    },
+    "perguntas_entrevista_padrao_json": {
+      "type": "string",
+      "description": "JSON array com perguntas padr\u00e3o da vaga (sinais verde/vermelho)"
+    },
+    "criterios_ficha_json": {
+      "type": "string",
+      "description": "JSON array com os crit\u00e9rios da ficha comparativa de entrevista"
+    },
+    "criado_por": {
+      "type": "string",
+      "description": "Usu\u00e1rio que criou a vaga"
+    }
+  },
+  "required": [
+    "titulo"
+  ],
+  "rls": {
+    "create": null,
+    "read": null,
+    "update": null,
+    "delete": null
+  }
+}

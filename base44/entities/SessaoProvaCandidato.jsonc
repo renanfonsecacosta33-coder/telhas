@@ -1,0 +1,97 @@
+{
+  "type": "object",
+  "name": "SessaoProvaCandidato",
+  "properties": {
+    "candidato_id": {
+      "type": "string",
+      "description": "ID do CandidatoRecrutamento"
+    },
+    "vaga_id": {
+      "type": "string",
+      "description": "ID da VagaRecrutamento"
+    },
+    "token_prova": {
+      "type": "string",
+      "description": "Token secreto da sess\u00e3o"
+    },
+    "status": {
+      "type": "string",
+      "description": "Estado da sess\u00e3o da prova",
+      "enum": [
+        "aguardando",
+        "em_andamento",
+        "concluida"
+      ],
+      "default": "aguardando"
+    },
+    "iniciado_em": {
+      "type": "string",
+      "description": "Timestamp ISO de in\u00edcio no servidor"
+    },
+    "concluido_em": {
+      "type": "string",
+      "description": "Timestamp ISO de conclus\u00e3o no servidor"
+    },
+    "ultimo_salvamento_em": {
+      "type": "string",
+      "description": "Timestamp ISO do \u00faltimo auto-save"
+    },
+    "tempo_total_seg": {
+      "type": "number",
+      "description": "Tempo total em segundos entre in\u00edcio e entrega",
+      "default": 0
+    },
+    "tempo_fora_aba_seg": {
+      "type": "number",
+      "description": "Tempo total acumulado fora da aba/janela da prova em segundos",
+      "default": 0
+    },
+    "total_trocas_aba": {
+      "type": "number",
+      "description": "Quantidade total de sa\u00eddas da aba ou perda de foco",
+      "default": 0
+    },
+    "total_colagens": {
+      "type": "number",
+      "description": "Quantidade total de colagens (Ctrl+V) nas respostas",
+      "default": 0
+    },
+    "total_copias_enunciado": {
+      "type": "number",
+      "description": "Quantidade total de c\u00f3pias (Ctrl+C) nos enunciados",
+      "default": 0
+    },
+    "estourou_tempo": {
+      "type": "boolean",
+      "description": "Indica se excedeu o tempo limite configurado da prova",
+      "default": false
+    },
+    "respostas_json": {
+      "type": "string",
+      "description": "JSON array com respostas e telemetria detalhada por quest\u00e3o"
+    },
+    "eventos_telemetria_json": {
+      "type": "string",
+      "description": "JSON array cronol\u00f3gico com eventos de auditoria da prova"
+    },
+    "correcao_ia_json": {
+      "type": "string",
+      "description": "JSON com pr\u00e9-corre\u00e7\u00e3o da IA e notas manuais ajustadas"
+    },
+    "user_agent": {
+      "type": "string",
+      "description": "Navegador/dispositivo utilizado pelo candidato"
+    }
+  },
+  "required": [
+    "candidato_id",
+    "vaga_id",
+    "token_prova"
+  ],
+  "rls": {
+    "create": null,
+    "read": null,
+    "update": null,
+    "delete": null
+  }
+}

@@ -789,6 +789,17 @@ export default function MaquinaPanel({ maquina }) {
       // 0. Cancelados nunca devem aparecer na fila de produção da máquina
       if (p.status === "cancelado" || p.status_pcp === "cancelado") return false;
 
+      // 🚫 ONDULADA e COLONIAL: SEM TRAVA POR DIA
+      // A fila mostra todas as OPs ativas da máquina, independente da data selecionada.
+      // Apenas as já concluídas continuam aparecendo no dia em que foram feitas.
+      if (targetNorm === "ONDULADA" || targetNorm === "COLONIAL") {
+        if (isPedidoConcluidoNaMaquina(p, maquina)) {
+          const dataConcluida = p.data_finalizacao || p.data_perfilacao || (p.hora_perfilacao ? String(p.hora_perfilacao).slice(0, 10) : "");
+          return dataConcluida === selectedDay;
+        }
+        return true;
+      }
+
       // MÁQUINA CUMEEIRA: toda cumeeira já perfilada na máquina de telha entra na fila de hoje
       if (targetNorm === "CUMEEIRA") {
         const maqOp = maquinaNorm(p.maquina);
