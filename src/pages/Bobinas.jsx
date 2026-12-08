@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Plus, Search, AlertTriangle, Package, Weight, Archive, X, Layers, Calendar, Download, History, Building2, Globe, BookOpen, ChevronDown, RefreshCw, Loader2, DollarSign } from "lucide-react";
+import { Plus, Search, AlertTriangle, Package, Weight, Archive, X, Layers, Calendar, Download, History, Building2, Globe, BookOpen, ChevronDown, RefreshCw, Loader2, DollarSign, ClipboardCheck } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -25,6 +25,7 @@ import { usePreBaixaBobinas } from "@/hooks/usePreBaixaBobinas";
 import { getTimestampArquivamento, matchBobinaBuscaData, matchBobinaFiltroDataExata, compararBobinasTelhas, matchBobinaBuscaGeral } from "@/lib/bobinaStatusHelper";
 import ExportarBobinasDialog from "@/components/bobinas/ExportarBobinasDialog";
 import HistoricoReservasDialog from "@/components/bobinas/HistoricoReservasDialog";
+import AuditoriaBaixasBobinaModal from "@/components/bobinas/AuditoriaBaixasBobinaModal";
 import { auditarModificacaoBobina } from "@/lib/auditHelper";
 import { useAuth } from "@/lib/AuthContext";
 import ViewModeToggle from "@/components/ui/ViewModeToggle";
@@ -53,6 +54,9 @@ export default function Bobinas() {
   const podeGerenciarEstoque = ["admin", "super_admin", "gestor"].includes(
     String(user?.role || "").toLowerCase()
   );
+  const podeAuditarBaixas = ["admin", "super_admin", "gestor", "encarregado", "diretoria"].includes(
+    String(user?.role || user?.cargo || "").toLowerCase()
+  );
   const handleEditarBobina = (b) => {
     if (!podeGerenciarEstoque) {
       toast.error("Correção de estoque de bobina é exclusiva do PCP/Gestor e administradores.");
@@ -77,6 +81,7 @@ export default function Bobinas() {
   const [showArquivadas, setShowArquivadas] = useState(false);
   const [filterPreBaixa, setFilterPreBaixa] = useState(false);
   const [bobinaOpsModal, setBobinaOpsModal] = useState(null);
+  const [auditoriaBaixasOpen, setAuditoriaBaixasOpen] = useState(false);
   const [popModalOpen, setPopModalOpen] = useState(false);
   const [popModalKey, setPopModalKey] = useState("BOBINA_COLOCAR");
   const [filtroQualidade, setFiltroQualidade] = useState("todos");
@@ -486,6 +491,17 @@ export default function Bobinas() {
             <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block animate-pulse ml-0.5" title="Tempo real ativo" />
           </Button>
 
+          {podeAuditarBaixas && (
+            <Button
+              variant="outline"
+              onClick={() => setAuditoriaBaixasOpen(true)}
+              className="gap-2 border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+              title="Revisar OPs finalizadas que ficaram sem baixa automática e aplicar ou marcar como acertado"
+            >
+              <ClipboardCheck className="w-4 h-4" />
+              Auditoria de Baixas
+            </Button>
+          )}
           <Button
             variant="outline"
             onClick={() => setHistoricoReservasOpen(true)}
@@ -877,6 +893,12 @@ export default function Bobinas() {
       <DeleteConfirmDialog open={!!deleteItem} onClose={() => setDeleteItem(null)} onConfirm={() => deleteMutation.mutate(deleteItem.id)} itemName={deleteItem ? `${deleteItem.cor} - ${deleteItem.chapa}` : ""} />
       <ExportarBobinasDialog open={exportarDialogOpen} onOpenChange={setExportarDialogOpen} setorInicial="telhas" />
       <HistoricoReservasDialog open={historicoReservasOpen} onOpenChange={setHistoricoReservasOpen} setorFiltro="telhas" />
+      <AuditoriaBaixasBobinaModal
+        open={auditoriaBaixasOpen}
+        onOpenChange={setAuditoriaBaixasOpen}
+        setorInicial="telhas"
+        unidade={verTodasFiliais ? "todas" : filialAtiva}
+      />
 
       <GuiaOperacionalModal
         open={popModalOpen}

@@ -387,6 +387,27 @@
     "historico_expedicao": {
       "type": "string",
       "description": "JSON string com hist\u00f3rico de expedi\u00e7\u00e3o [{data, usuario, acao, detalhes}]"
+    },
+    "estoque_bobina_baixado": {
+      "type": "boolean",
+      "default": false,
+      "description": "Trava idempotente indicando se o KG da bobina ja foi descontado"
+    },
+    "kg_baixado_bobina": {
+      "type": "number",
+      "description": "Total exato de KG descontado da bobina nesta ordem"
+    },
+    "estoque_baixado_em": {
+      "type": "string",
+      "description": "Timestamp ISO da baixa automatica de bobina"
+    },
+    "estoque_baixa_status": {
+      "type": "string",
+      "description": "Status da baixa de estoque: baixado | sem_bobina | ignorado_inventario | pendente"
+    },
+    "estoque_baixa_detalhes": {
+      "type": "string",
+      "description": "Resumo legivel do desconto aplicado na bobina"
     }
   },
   "required": [

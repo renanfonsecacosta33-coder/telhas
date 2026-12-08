@@ -487,6 +487,42 @@
     "item_produto": {
       "type": "string",
       "description": "Nome exato do produto do item Odoo para matching preciso"
+    },
+    "estoque_bobina_baixado": {
+      "type": "boolean",
+      "default": false,
+      "description": "Trava idempotente indicando se a baixa completa de KG das bobinas ja foi efetuada"
+    },
+    "estoque_bobina_sup_baixado": {
+      "type": "boolean",
+      "default": false,
+      "description": "Trava idempotente da baixa da bobina superior (telha dupla / bandeja)"
+    },
+    "estoque_bobina_inf_baixado": {
+      "type": "boolean",
+      "default": false,
+      "description": "Trava idempotente da baixa da bobina inferior (telha dupla / bandeja)"
+    },
+    "estoque_bobina_sec_baixado": {
+      "type": "boolean",
+      "default": false,
+      "description": "Trava idempotente da baixa da bobina secundaria (emenda)"
+    },
+    "kg_baixado_bobina": {
+      "type": "number",
+      "description": "Total exato de KG descontado das bobinas nesta OP"
+    },
+    "estoque_baixado_em": {
+      "type": "string",
+      "description": "Timestamp ISO da ultima baixa automatica de bobina"
+    },
+    "estoque_baixa_status": {
+      "type": "string",
+      "description": "Status da baixa de estoque: baixado | parcial | sem_bobina | ignorado_inventario | pendente"
+    },
+    "estoque_baixa_detalhes": {
+      "type": "string",
+      "description": "Resumo legivel dos descontos aplicados nas bobinas"
     }
   },
   "required": [

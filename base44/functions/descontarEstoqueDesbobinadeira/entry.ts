@@ -1,65 +1,64 @@
-import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
+import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
+import {
+  executarBaixaBobinaDesbobinadeira,
+  parseNumeroBr,
+} from '../../shared/baixaBobinaCore.ts';
 
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);
+    const user = await base44.auth.me().catch(() => null);
     const body = await req.json().catch(() => ({}));
 
     const ordem = body.data || body.ordem;
-    const ordemId = body.event?.entity_id || body.ordem_id;
+    const ordemId = body.event?.entity_id || body.ordem_id || ordem?.id;
 
     if (!ordem && !ordemId) {
       return Response.json({ error: 'Ordem não fornecida' }, { status: 400 });
     }
 
-    let o = ordem;
-    if (!o && ordemId) {
-      o = await base44.asServiceRole.entities.OrdemDesbobinadeira.get(ordemId).catch(() => null);
-    }
+    // Sempre lê a versão mais fresca do servidor para garantir idempotência
+    let o = ordemId
+      ? await base44.asServiceRole.entities.OrdemDesbobinadeira.get(ordemId).catch(() => null)
+      : null;
+    if (!o && ordem) o = ordem;
 
     if (!o) {
       return Response.json({ error: 'Ordem não encontrada' }, { status: 404 });
     }
 
-    // Só processa se estiver finalizada
     if (o.status !== 'finalizado') {
       return Response.json({ success: true, message: 'Ordem não está finalizada' });
     }
 
-    // Idempotência: verificar se já existe ChapaCD criada para esta ordem
+    const usuario = String(user?.full_name || user?.name || user?.email || 'Desbobinadeira').trim();
+
+    // 1. Baixa de Bobina com idempotência PRÓPRIA (separada da criação de ChapaCD!)
+    const resBaixa = await executarBaixaBobinaDesbobinadeira(base44, o, { usuario });
+    const descontos: any[] = [...(resBaixa.descontos || [])];
+    const bobina = resBaixa.bobina;
+    const pesoFinal = resBaixa.peso_calculado || 0;
+
+    // 2. Idempotência separada para geração de ChapaCD
     const chapasExistentes = await base44.asServiceRole.entities.ChapaCD.filter({ ordem_id: o.id }).catch(() => []);
     if (chapasExistentes && chapasExistentes.length > 0) {
       return Response.json({
         success: true,
-        message: 'Chapa já havia sido gerada para esta ordem',
-        chapa: chapasExistentes[0]
+        message: resBaixa.kg_total_baixado > 0
+          ? 'Chapa já existia e a baixa de KG da bobina foi concluída.'
+          : 'Chapa já havia sido gerada para esta ordem.',
+        chapa: chapasExistentes[0],
+        descontos,
+        kg_total_baixado: resBaixa.kg_total_baixado,
+        sem_bobina: resBaixa.sem_bobina,
+        aviso: resBaixa.aviso,
       });
     }
 
-    const descontos: any[] = [];
-    let bobina: any = null;
-
-    if (o.bobina_id) {
-      bobina = await base44.asServiceRole.entities.Bobina.get(o.bobina_id).catch(() => null);
-    }
-
-    // Desconta peso da bobina se existir
-    if (bobina) {
-      const pesoADescontar = Number(o.peso_real_balanca_kg) > 0 ? Number(o.peso_real_balanca_kg) : (Number(o.kg_estimado) || 0);
-      if (pesoADescontar > 0) {
-        const pesoAtual = Number(bobina.peso_kg) || 0;
-        const novoPeso = Math.max(0, pesoAtual - pesoADescontar);
-        await base44.asServiceRole.entities.Bobina.update(bobina.id, {
-          peso_kg: +novoPeso.toFixed(1),
-        }).catch((e) => console.error("Erro ao abater peso da bobina:", e));
-        descontos.push({ tipo: 'bobina', id: bobina.id, kg_descontado: pesoADescontar, novo_peso: novoPeso });
-      }
-    }
-
-    // Gera código sequencial automático CH0001, CH0002 ...
+    // Gera código sequencial automático CH0001, CH0002...
     const todasChapas = await base44.asServiceRole.entities.ChapaCD.list("-created_date", 500).catch(() => []);
     let maxNum = 0;
-    todasChapas.forEach((c: any) => {
+    (todasChapas || []).forEach((c: any) => {
       const m = c.codigo && c.codigo.match(/^CH(\d+)$/i);
       if (m) {
         const n = parseInt(m[1], 10);
@@ -68,39 +67,39 @@ Deno.serve(async (req) => {
     });
     const novoCodigo = `CH${String(maxNum + 1).padStart(4, "0")}`;
 
-    const pesoFinal = Number(o.peso_real_balanca_kg) > 0 ? Number(o.peso_real_balanca_kg) : (Number(o.kg_estimado) || 0);
-
-    // Parsing robusto de espessura (aceita vírgula ou ponto: "1,95" ou 1.95)
     let espessuraChapa: number | null = null;
     const rawEsp = o.espessura_utilizada || bobina?.espessura_real || bobina?.chapa;
     if (rawEsp != null) {
-      const parsed = parseFloat(String(rawEsp).replace(",", "."));
-      if (!isNaN(parsed) && parsed > 0) espessuraChapa = parsed;
+      const parsed = parseNumeroBr(rawEsp);
+      if (parsed > 0) espessuraChapa = parsed;
     }
 
     const unidadeFabril = o.unidade || bobina?.unidade || "Matriz AJL";
-    const larguraMm = Number(bobina?.largura_mm) || Number(o.largura_mm) || 1204;
+    const larguraMm = parseNumeroBr(bobina?.largura_mm) || parseNumeroBr(o.largura_mm) || 1204;
     const qualidadeChapa = bobina?.qualidade || "GV";
     const materialChapa = bobina?.cor || bobina?.material || "Chapa lisa";
 
     const hist = [{
       data: new Date().toISOString(),
-      usuario: "Desbobinadeira",
-      motivo: Number(o.peso_real_balanca_kg) > 0 ? "Criada com Pesagem Real na Balança" : "Criada com Peso Estimado (Teórico)",
+      usuario,
+      motivo: parseNumeroBr(o.peso_real_balanca_kg) > 0
+        ? "Criada com Pesagem Real na Balança"
+        : "Criada com Peso Teórico (Fórmula Física)",
       qtd_antes: 0,
       qtd_depois: Number(o.quantidade) || 0,
       peso_kg: pesoFinal,
-      foto_url: o.foto_finalizacao_url || null
+      foto_url: o.foto_finalizacao_url || null,
     }];
 
-    // Cria ChapaCD no estoque da Chaparia
     const chapaCriada = await base44.asServiceRole.entities.ChapaCD.create({
       codigo: novoCodigo,
       unidade: unidadeFabril,
       origem: "desbobinadeira",
       ordem_id: o.id,
       bobina_id: o.bobina_id || (bobina ? bobina.id : null),
-      bobina_descricao: o.bobina_descricao || (bobina ? `[${bobina.codigo}] ${bobina.cor || ''} ${espessuraChapa ? espessuraChapa + 'mm' : ''}`.trim() : "Desbobinadeira"),
+      bobina_descricao:
+        o.bobina_descricao ||
+        (bobina ? `[${bobina.codigo}] ${bobina.cor || ''} ${espessuraChapa ? espessuraChapa + 'mm' : ''}`.trim() : "Desbobinadeira"),
       qualidade: qualidadeChapa,
       material: materialChapa,
       espessura_mm: espessuraChapa,
@@ -122,7 +121,6 @@ Deno.serve(async (req) => {
 
     descontos.push({ tipo: 'chapa_cd_criada', id: chapaCriada.id, codigo: novoCodigo });
 
-    // Se for pedido direto com guilhotina definida, cria OP automática na guilhotina
     if (o.destino === "pedido_direto" && o.guilhotina && chapaCriada?.id) {
       const chapaDesc = `${novoCodigo} — ${o.bobina_descricao || ""} ${o.comprimento_mm || 0}mm`.trim();
       const opCriada = await base44.asServiceRole.entities.OrdemMaquinaCD.create({
@@ -148,8 +146,15 @@ Deno.serve(async (req) => {
       descontos.push({ tipo: 'op_maquina_criada', id: opCriada.id, maquina: o.guilhotina });
     }
 
-    return Response.json({ success: true, chapa: chapaCriada, descontos });
+    return Response.json({
+      success: true,
+      chapa: chapaCriada,
+      descontos,
+      kg_total_baixado: resBaixa.kg_total_baixado,
+      sem_bobina: resBaixa.sem_bobina,
+      aviso: resBaixa.aviso,
+    });
   } catch (error: any) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return Response.json({ error: error?.message || String(error) }, { status: 500 });
   }
 });

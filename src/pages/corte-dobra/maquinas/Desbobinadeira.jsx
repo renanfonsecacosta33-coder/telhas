@@ -346,12 +346,23 @@ export default function Desbobinadeira({ maquinaPadrao = "DESBOBINADEIRA 01" }) 
 
         base44.functions.invoke("descontarEstoqueDesbobinadeira", { ordem_id: id })
           .then((funcRes) => {
-            if (funcRes?.data?.chapa?.codigo) {
-              toast.success(`🎉 Chapa ${funcRes.data.chapa.codigo} gerada e enviada para o estoque da Chaparia!`);
+            const d = funcRes?.data;
+            if (d?.chapa?.codigo) {
+              toast.success(`🎉 Chapa ${d.chapa.codigo} gerada e enviada para o estoque da Chaparia!`);
+            }
+            if (d?.sem_bobina || d?.aviso) {
+              toast.warning(d.aviso || "Ordem finalizada sem bobina vinculada — estoque não foi descontado.");
+            } else if (d?.kg_total_baixado > 0) {
+              const bobDesc = (d.descontos || []).find((x) => x.tipo === "bobina");
+              toast.success(
+                `Bobina ${bobDesc?.codigo || ""} descontada: -${Number(d.kg_total_baixado).toLocaleString("pt-BR")} kg`
+              );
             }
             queryClient.invalidateQueries({ queryKey: ["chapas-cd"] });
             queryClient.invalidateQueries({ queryKey: ["chapas-cd-global-codigos"] });
             queryClient.invalidateQueries({ queryKey: ["bobinas-cd-ativas"] });
+            queryClient.invalidateQueries({ queryKey: ["bobinas"] });
+            queryClient.invalidateQueries({ queryKey: ["pre-baixa-bobinas-v2"] });
           })
           .catch((eFunc) => {
             console.error("Aviso ao processar baixa na desbobinadeira:", eFunc);

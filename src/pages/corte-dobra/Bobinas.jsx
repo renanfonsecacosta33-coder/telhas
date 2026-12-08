@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Plus, Search, Archive, AlertTriangle, Package, Weight, X, Calendar, Download, History, BookOpen, ChevronDown, RefreshCw, Loader2 } from "lucide-react";
+import { Plus, Search, Archive, AlertTriangle, Package, Weight, X, Calendar, Download, History, BookOpen, ChevronDown, RefreshCw, Loader2, ClipboardCheck } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -25,13 +25,18 @@ import { usePreBaixaBobinas } from "@/hooks/usePreBaixaBobinas";
 import { getTimestampArquivamento, matchBobinaBuscaData, matchBobinaFiltroDataExata } from "@/lib/bobinaStatusHelper";
 import ExportarBobinasDialog from "@/components/bobinas/ExportarBobinasDialog";
 import HistoricoReservasDialog from "@/components/bobinas/HistoricoReservasDialog";
+import AuditoriaBaixasBobinaModal from "@/components/bobinas/AuditoriaBaixasBobinaModal";
 import { auditarModificacaoBobina } from "@/lib/auditHelper";
 import { useAuth } from "@/lib/AuthContext";
 
 export default function BobinasCD() {
   const { user } = useAuth();
   const { filialAtiva } = useFilial();
+  const podeAuditarBaixas = ["admin", "super_admin", "gestor", "encarregado", "diretoria"].includes(
+    String(user?.role || user?.cargo || "").toLowerCase()
+  );
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [auditoriaBaixasOpen, setAuditoriaBaixasOpen] = useState(false);
   const [editItem, setEditItem] = useState(null);
   const [deleteItem, setDeleteItem] = useState(null);
   const [search, setSearch] = useState("");
@@ -485,6 +490,17 @@ export default function BobinasCD() {
             <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block animate-pulse ml-0.5" title="Tempo real ativo" />
           </Button>
 
+          {podeAuditarBaixas && (
+            <Button
+              variant="outline"
+              onClick={() => setAuditoriaBaixasOpen(true)}
+              className="gap-2 border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+              title="Revisar OPs finalizadas de Corte & Dobra que ficaram sem baixa automática e aplicar ou marcar como acertado"
+            >
+              <ClipboardCheck className="w-4 h-4" />
+              Auditoria de Baixas
+            </Button>
+          )}
           <Button
             variant="outline"
             onClick={() => setHistoricoReservasOpen(true)}
@@ -729,6 +745,12 @@ export default function BobinasCD() {
       />
       <ExportarBobinasDialog open={exportarDialogOpen} onOpenChange={setExportarDialogOpen} setorInicial="corte_dobra" />
       <HistoricoReservasDialog open={historicoReservasOpen} onOpenChange={setHistoricoReservasOpen} setorFiltro="corte_dobra" />
+      <AuditoriaBaixasBobinaModal
+        open={auditoriaBaixasOpen}
+        onOpenChange={setAuditoriaBaixasOpen}
+        setorInicial="corte_dobra"
+        unidade={filialAtiva}
+      />
 
       {/* Guia Operacional Modal */}
       <GuiaOperacionalModal

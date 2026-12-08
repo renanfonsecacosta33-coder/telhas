@@ -35,6 +35,11 @@ import { useRegrasProducao } from "@/lib/regrasProducao";
 import { detectarTipoProdutoTelha, detectarEPSTelha, detectarMaquinaTelha } from "@/lib/pedidoOdooHelper";
 import { isOpFinalizadaComprovada, registrarFinalizacaoLocal } from "@/lib/travaFinalizacaoHelper";
 import { opPertenceAtivamenteAoPainel } from "@/lib/isolamentoMaquinaHelper";
+import {
+  calcularPesoFisicoAcoKg,
+  inferirEspessuraMm,
+  inferirLarguraPadraoMm,
+} from "@/lib/baixaBobinaHelper";
 
 
 
@@ -1125,21 +1130,28 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
     targetItem.observacao = observacao;
     targetItem.finalizado_em = new Date().toISOString();
 
-    // Desconta bobina deste item no estoque imediatamente
+    // Desconta bobina deste item no estoque imediatamente usando fórmula física exata (esp × larg/1000 × 7,85 × m)
     const bobId = targetItem.bobina_id || p.bobina_superior_id || p.bobina_superior;
     if (bobId && !targetItem.estoque_baixado) {
       try {
         const bobList = await base44.entities.Bobina.filter({ id: bobId }).catch(() => []);
         const b = bobList[0];
         if (b) {
-          const chapa = Number(b.chapa || b.espessura_mm) || 0.43;
-          const kgConsumido = +(metragemReal * chapa).toFixed(1);
-          await base44.entities.Bobina.update(bobId, {
-            peso_kg: Math.max(0, (b.peso_kg || 0) - kgConsumido),
-            ...(b.metragem_restante != null ? { metragem_restante: Math.max(0, b.metragem_restante - metragemReal) } : {})
+          const kgConsumido = calcularPesoFisicoAcoKg({
+            metros: metragemReal,
+            espessuraMm: inferirEspessuraMm(p, b),
+            larguraMm: inferirLarguraPadraoMm(p, b),
           });
-          targetItem.estoque_baixado = true;
-          targetItem.kg_baixado = kgConsumido;
+          if (kgConsumido > 0) {
+            await base44.entities.Bobina.update(b.id, {
+              peso_kg: Math.max(0, +(Number(b.peso_kg || 0) - kgConsumido).toFixed(1)),
+              ...(b.metragem_restante != null ? { metragem_restante: Math.max(0, +(Number(b.metragem_restante) - metragemReal).toFixed(1)) } : {})
+            });
+            targetItem.estoque_baixado = true;
+            targetItem.kg_baixado = kgConsumido;
+            queryClient.invalidateQueries({ queryKey: ["bobinas"] });
+            queryClient.invalidateQueries({ queryKey: ["pre-baixa-bobinas-v2"] });
+          }
         }
       } catch (err) {
         console.error("Erro ao baixar estoque da bobina do item:", err);
@@ -1153,13 +1165,21 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
         const bobInfList = await base44.entities.Bobina.filter({ id: bobInfId }).catch(() => []);
         const bInf = bobInfList[0];
         if (bInf) {
-          const chapaInf = Number(bInf.chapa || bInf.espessura_mm) || 0.43;
-          const kgInfConsumido = +(metragemReal * chapaInf).toFixed(1);
-          await base44.entities.Bobina.update(bobInfId, {
-            peso_kg: Math.max(0, (bInf.peso_kg || 0) - kgInfConsumido)
+          const kgInfConsumido = calcularPesoFisicoAcoKg({
+            metros: metragemReal,
+            espessuraMm: inferirEspessuraMm(p, bInf),
+            larguraMm: inferirLarguraPadraoMm(p, bInf),
           });
-          targetItem.estoque_inf_baixado = true;
-          targetItem.kg_inf_baixado = kgInfConsumido;
+          if (kgInfConsumido > 0) {
+            await base44.entities.Bobina.update(bInf.id, {
+              peso_kg: Math.max(0, +(Number(bInf.peso_kg || 0) - kgInfConsumido).toFixed(1)),
+              ...(bInf.metragem_restante != null ? { metragem_restante: Math.max(0, +(Number(bInf.metragem_restante) - metragemReal).toFixed(1)) } : {})
+            });
+            targetItem.estoque_inf_baixado = true;
+            targetItem.kg_inf_baixado = kgInfConsumido;
+            queryClient.invalidateQueries({ queryKey: ["bobinas"] });
+            queryClient.invalidateQueries({ queryKey: ["pre-baixa-bobinas-v2"] });
+          }
         }
       } catch (err) {
         console.error("Erro ao baixar estoque da bobina inferior do item:", err);
@@ -1550,49 +1570,41 @@ function PedidoRow({ pedido: pOriginal, onStatusChange, onUpdate, userRole, opRo
       prodSeg += Math.floor((Date.now() - new Date(p.inicio_producao_ts).getTime()) / 1000);
     }
 
-    // Calcula metragem total do pedido — suporta variações ou modo legado
+    // Verifica variações para saber se todas já tiveram baixa individual por item
     let variacoesTelhas = [];
     try { variacoesTelhas = JSON.parse(p.variacoes_telhas || "[]"); } catch { variacoesTelhas = []; }
-    const metragemTotalPedido = variacoesTelhas.length > 0
-      ? variacoesTelhas.reduce((sum, v) => sum + (Number(v.qty) || 0) * (Number(v.mm) || 0), 0) / 1000
-      : (Number(p.metros) || 0) * ((Number(p.metragem_mm) || 0) / 1000);
-    const razao = metragemTotalPedido > 0 ? metragemRealNum / metragemTotalPedido : 1;
-    const kgSuperiorReal = (Number(p.kg_superior) || 0) * razao;
-    const kgInferiorReal = (Number(p.kg_inferior) || 0) * razao;
-    const kgSecundariaReal = (Number(p.kg_secundaria) || 0) * razao;
 
-    // Desconta bobinas proporcionalmente à metragem real (se NÃO foram baixadas pelos itens)
-    const jaBaixouPorItens = variacoesTelhas.length > 0 && variacoesTelhas.some(v => v.estoque_baixado);
-    if (!jaBaixouPorItens) {
-      if (p.bobina_superior_id && kgSuperiorReal > 0) {
-        const bobSupList = await base44.entities.Bobina.filter({ id: p.bobina_superior_id }).catch(() => []);
-        const bobSup = bobSupList[0] || null;
-        if (bobSup) {
-          await base44.entities.Bobina.update(p.bobina_superior_id, {
-            peso_kg: Math.max(0, (bobSup.peso_kg || 0) - kgSuperiorReal),
-            ...(bobSup.metragem_restante != null ? { metragem_restante: Math.max(0, bobSup.metragem_restante - metragemRealNum) } : {})
-          });
-        }
-      }
-      if (p.bobina_secundaria_id && kgSecundariaReal > 0) {
-        const bobSecList = await base44.entities.Bobina.filter({ id: p.bobina_secundaria_id }).catch(() => []);
-        const bobSec = bobSecList[0] || null;
-        if (bobSec) {
-          await base44.entities.Bobina.update(p.bobina_secundaria_id, {
-            peso_kg: Math.max(0, (bobSec.peso_kg || 0) - kgSecundariaReal)
-          });
-        }
-      }
-      if (p.bobina_inferior_id && kgInferiorReal > 0) {
-        const bobInfList = await base44.entities.Bobina.filter({ id: p.bobina_inferior_id }).catch(() => []);
-        const bobInf = bobInfList[0] || null;
-        if (bobInf) {
-          await base44.entities.Bobina.update(p.bobina_inferior_id, {
-            peso_kg: Math.max(0, (bobInf.peso_kg || 0) - kgInferiorReal),
-            ...(bobInf.metragem_restante != null ? { metragem_restante: Math.max(0, bobInf.metragem_restante - metragemRealNum) } : {})
-          });
-        }
-      }
+    // Baixa unificada e idempotente de bobinas no servidor Base44 (fórmula física exata + AuditLog)
+    const jaBaixouPorItens = variacoesTelhas.length > 0 && variacoesTelhas.every(v => v.estoque_baixado);
+    if (!jaBaixouPorItens && p.id) {
+      const etapaBaixa =
+        isBandejaMultiEtapa && proximaEtapaBandeja === "BANDEJA"
+          ? "superior"
+          : isBandejaMultiEtapa && proximaEtapaBandeja === "COLAGEM"
+            ? "inferior"
+            : "completa";
+      base44.functions
+        .invoke("descontarEstoquePedido", {
+          pedido_id: p.id,
+          metragem_real: metragemRealNum,
+          etapa: etapaBaixa,
+        })
+        .then((resBaixa) => {
+          const d = resBaixa?.data;
+          queryClient.invalidateQueries({ queryKey: ["bobinas"] });
+          queryClient.invalidateQueries({ queryKey: ["pre-baixa-bobinas-v2"] });
+          if (d?.sem_bobina) {
+            toast.warning(d.aviso || "OP finalizada sem bobina vinculada — estoque não foi descontado.");
+          } else if (d?.kg_total_baixado > 0) {
+            const resumo = (d.descontos || [])
+              .map((x) => `${x.codigo || "Bobina"}: -${Number(x.kg_descontado).toLocaleString("pt-BR")} kg`)
+              .join(" · ");
+            toast.success(`Bobina descontada: ${resumo || `-${d.kg_total_baixado} kg`}`);
+          }
+        })
+        .catch((errBaixa) => {
+          console.warn("[PedidoRow] Aviso na baixa automática de bobina:", errBaixa);
+        });
     }
 
     const hojeStr = format(new Date(), "yyyy-MM-dd");

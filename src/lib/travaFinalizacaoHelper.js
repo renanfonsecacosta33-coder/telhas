@@ -129,6 +129,12 @@ export async function autoCurarFinalizacoesPendentes(pedidos = [], maquinaPainel
         historico_alteracoes: JSON.stringify(hist),
       });
       curadas++;
+      // Dispara baixa idempotente no servidor para a OP recuperada pela Auto-Cura
+      if (typeof base44?.functions?.invoke === "function") {
+        Promise.resolve(
+          base44.functions.invoke("descontarEstoquePedido", { pedido_id: pedido.id, etapa: "completa" })
+        ).catch(() => {});
+      }
       try {
         await sincronizarStatusOpPcp(
           salvo || { ...pedido, status: "finalizado" },

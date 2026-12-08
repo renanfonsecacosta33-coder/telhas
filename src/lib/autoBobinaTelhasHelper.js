@@ -490,6 +490,8 @@ export async function rotearPedidoTelhaDiretoParaMaquina({
     // Quantidade herdada do Odoo: o que veio na OF é o que segue para a produção.
     metros_odoo: unidadeEhMetro ? Number(item.quantidade) || null : null,
     kg_total: pesoEstimadoOpKg,
+    kg_superior: isDuplaTelha ? Math.round((pesoEstimadoOpKg / 2) * 10) / 10 : pesoEstimadoOpKg,
+    kg_inferior: isDuplaTelha ? Math.round((pesoEstimadoOpKg / 2) * 10) / 10 : 0,
     variacoes_telhas: variacoesTelhasJson,
     observacoes: `Auto-Roteado PCP (Barracão Telhas) — ${descTexto}`.trim(),
     pedido_odoo_id: pedido.id,

@@ -180,6 +180,11 @@ export async function finalizarOpsDoPedido({ pedido, todayIso = new Date().toISO
           historico_alteracoes: JSON.stringify(hist),
           ...(typeof nivelNorm === "number" && !isNaN(nivelNorm) ? { prioridade_nivel: nivelNorm } : {})
         });
+        // Baixa automática idempotente de bobina ao finalizar 100% no PCP
+        base44.functions.invoke("descontarEstoquePedido", {
+          pedido_id: op.id,
+          etapa: "completa",
+        }).catch(() => {});
         countTelhas++;
       } catch (err) {
         console.warn("[Conciliacao] Erro ao finalizar OP Telha:", op.id, err);
@@ -201,6 +206,9 @@ export async function finalizarOpsDoPedido({ pedido, todayIso = new Date().toISO
           data_finalizacao: todayIso,
           ...(typeof nivelNormCD === "number" && !isNaN(nivelNormCD) ? { prioridade_nivel: nivelNormCD } : {})
         });
+        base44.functions.invoke("descontarEstoqueMaquinaCD", {
+          ordem_id: op.id,
+        }).catch(() => {});
         countCD++;
       } catch (err) {
         console.warn("[Conciliacao] Erro ao finalizar OP CD:", op.id, err);
@@ -220,6 +228,9 @@ export async function finalizarOpsDoPedido({ pedido, todayIso = new Date().toISO
           status: "finalizado",
           data_finalizacao: todayIso,
           ...(typeof nivelNormDesb === "number" && !isNaN(nivelNormDesb) ? { prioridade_nivel: nivelNormDesb } : {})
+        }).catch(() => {});
+        base44.functions.invoke("descontarEstoqueDesbobinadeira", {
+          ordem_id: op.id,
         }).catch(() => {});
       }
     }

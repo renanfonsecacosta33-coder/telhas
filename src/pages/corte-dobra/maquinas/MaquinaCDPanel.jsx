@@ -37,7 +37,7 @@ import AlertaCancelamentoPcpBanner from "@/components/maquinas/AlertaCancelament
 import StatusRedeBadge from "@/components/common/StatusRedeBadge";
 import { normalizarNumeroPedido } from "@/lib/normalizacaoPedidoHelper";
 import { ehMesmaMaquinaCD } from "@/lib/roteamentoCorteDobraHelper";
-import { validarTransicaoStatus } from "@/lib/travaStatusDefinitivo";
+import { validarTransicaoStatus, finalizacaoJaProcessada } from "@/lib/travaStatusDefinitivo";
 import { gravarComConfirmacao } from "@/lib/gravarComConfirmacao";
 
 export default function MaquinaCDPanel({ maquinaId, maquinaLabel, cor }) {
@@ -334,18 +334,45 @@ export default function MaquinaCDPanel({ maquinaId, maquinaLabel, cor }) {
         throw new Error("OFFLINE_TRIGGERED");
       }
       const payloadLimpo = { ...data };
+      const anterior = ordensDaMaquina.find(o => o.id === id) || null;
       // 🔒 TRAVA DEFINITIVA: OP finalizada é terminal. Não volta para a máquina,
       // não muda de etapa e não é reprocessada por nenhuma ação da tela.
-      validarTransicaoStatus(ordensDaMaquina.find(o => o.id === id) || null, payloadLimpo, { reaberturaAutorizada });
+      validarTransicaoStatus(anterior, payloadLimpo, { reaberturaAutorizada });
       if (typeof payloadLimpo.prioridade_nivel === "string") {
         payloadLimpo.prioridade_nivel = normalizarPrioridadeNivelNumerico(payloadLimpo.prioridade_nivel, payloadLimpo.tipo_prioridade);
       }
       // FINALIZAÇÃO CONFIRMADA: relê a ordem no servidor e grava de novo se preciso,
       // para a OP nunca voltar para a fila depois de um refresh do tablet.
-      if (String(payloadLimpo.status || "").toLowerCase() === "finalizado") {
-        return await gravarComConfirmacao("OrdemMaquinaCD", id, payloadLimpo);
+      const res = String(payloadLimpo.status || "").toLowerCase() === "finalizado"
+        ? await gravarComConfirmacao("OrdemMaquinaCD", id, payloadLimpo)
+        : await base44.entities.OrdemMaquinaCD.update(id, payloadLimpo);
+
+      // Baixa automática idempotente no servidor (ChapaCD, Bobina direta, Slitter + desbloqueio dobra)
+      if (String(payloadLimpo.status || "").toLowerCase() === "finalizado" && !finalizacaoJaProcessada(anterior, payloadLimpo)) {
+        base44.functions
+          .invoke("descontarEstoqueMaquinaCD", { ordem_id: id })
+          .then((funcRes) => {
+            const d = funcRes?.data;
+            queryClient.invalidateQueries({ queryKey: ["bobinas"] });
+            queryClient.invalidateQueries({ queryKey: ["bobinas-cd-ativas"] });
+            queryClient.invalidateQueries({ queryKey: ["slitters"] });
+            queryClient.invalidateQueries({ queryKey: ["chapas-cd"] });
+            queryClient.invalidateQueries({ queryKey: ["pre-baixa-bobinas-v2"] });
+            if (d?.sem_bobina) {
+              toast.warning(d.aviso || "OP finalizada sem bobina/slitter vinculada — estoque não foi descontado.");
+            } else if (d?.kg_total_baixado > 0) {
+              const resumo = (d.descontos || [])
+                .filter((x) => x.kg_descontado > 0)
+                .map((x) => `${x.codigo || x.tipo}: -${Number(x.kg_descontado).toLocaleString("pt-BR")} kg`)
+                .join(" · ");
+              toast.success(`Estoque descontado: ${resumo || `-${d.kg_total_baixado} kg`}`);
+            }
+          })
+          .catch((eFunc) => {
+            console.warn("[MaquinaCDPanel] Aviso na baixa de estoque C&D:", eFunc);
+          });
       }
-      return await base44.entities.OrdemMaquinaCD.update(id, payloadLimpo);
+      return res;
     },
     onMutate: async ({ id, data }) => {
       // 0ms resposta instantânea na memória para a UI

@@ -161,22 +161,18 @@ export default function ControlesProducaoTelha({ op }) {
   };
 
   const baixarBobina = async (metragemReal) => {
-    if (!op.bobina_superior_id) return;
-    const metragemTotal = metragemTotalPedido();
-    const razao = metragemTotal > 0 ? metragemReal / metragemTotal : 1;
-    // Peso do pedido: muitas OPs da PCP chegam só com kg_total (sem kg_superior/kg_inferior)
-    const kgPedido = (Number(op.kg_superior) || 0) > 0
-      ? Number(op.kg_superior)
-      : Math.max(0, (Number(op.kg_total) || 0) - (Number(op.kg_inferior) || 0));
-    const kgReal = kgPedido * razao;
     try {
-      const lista = await base44.entities.Bobina.filter({ id: op.bobina_superior_id });
-      const bob = (lista || [])[0];
-      if (!bob) return;
-      await base44.entities.Bobina.update(bob.id, {
-        peso_kg: Math.max(0, (bob.peso_kg || 0) - kgReal),
-        ...(bob.metragem_restante != null ? { metragem_restante: Math.max(0, bob.metragem_restante - metragemReal) } : {}),
+      const res = await base44.functions.invoke("descontarEstoquePedido", {
+        pedido_id: op.id,
+        metragem_real: metragemReal,
+        etapa: "completa",
       });
+      const d = res?.data;
+      if (d?.sem_bobina) {
+        toast.warning(d.aviso || "OP finalizada sem bobina vinculada — estoque não foi descontado.");
+      } else if (d?.kg_total_baixado > 0) {
+        toast.success(`Bobina descontada: -${Number(d.kg_total_baixado).toLocaleString("pt-BR")} kg`);
+      }
     } catch (e) {
       toast.error("Falha ao baixar a bobina: " + (e?.message || ""));
     }

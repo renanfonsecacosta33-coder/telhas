@@ -182,6 +182,20 @@ export default function BobinaCard({
                   {formatarDataArquivamento(bobina)}
                 </Badge>
               )}
+              {!bobina.arquivada && Number(bobina.peso_kg || 0) <= 0 && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (typeof onArquivar === "function") onArquivar(bobina.id, true);
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-extrabold bg-red-600 text-white hover:bg-red-700 transition-colors cursor-pointer animate-pulse"
+                  title="O saldo chegou a 0 kg após as baixas automáticas. Confirme fisicamente na máquina antes de encerrar/arquivar."
+                >
+                  <AlertTriangle className="w-3 h-3" />
+                  <span>Saldo Zerado — Confirmar Encerramento</span>
+                </button>
+              )}
               {bobina.unidade_transferida_de && (
                 <button
                   type="button"
