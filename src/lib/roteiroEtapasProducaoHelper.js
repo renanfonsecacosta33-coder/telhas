@@ -353,9 +353,10 @@ export function identificarRoteiroDoPedido(pedido, item = null, opsProducao = []
 
   if (temEpsOuColagem) {
     // Verifica se é SANDUÍCHE DUPLO (Telha + EPS + Telha, ou tem chapa superior e inferior, ou está na colagem sem ser filme/manta)
+    // Só é sanduíche DUPLO quando existe uma SEGUNDA telha de aço.
+    // "Telha + EPS + Manta" e "Telha + EPS" têm apenas a telha superior.
     const isSanduicheDuplo =
       /\b(telha\s*\+\s*eps\w*\s*\+\s*telha|telha\s*\+\s*isopor\s*\+\s*telha|sandu[ií]che\s*dupl[oa]|duplo|dupla)\b/i.test(textoCompleto) ||
-      textoCompleto.includes("telha+eps") ||
       (textoCompleto.includes("superior") && textoCompleto.includes("inferior")) ||
       (jaEstaNaColagem && !textoCompleto.includes("bandeja") && !textoCompleto.includes("manta") && !textoCompleto.includes("filme") && !textoCompleto.includes("semi"));
 
