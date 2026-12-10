@@ -88,6 +88,42 @@ export function resumirColagem({ pedidos = [], pedidosOdoo = [] } = {}) {
   const pdfDoPedido = (p) =>
     pdfPorPedidoOdoo.get(p?.pedido_odoo_id) || pdfPorOfOdoo.get(`of:${p?.of_odoo_id}`) || "";
 
+  // A Central PCP manda: OF concluída ou item já concluído no PCP não entra em "falta colar"
+  const ofPorId = new Map();
+  const ofPorOfOdoo = new Map();
+  (pedidosOdoo || []).forEach((o) => {
+    if (!o) return;
+    ofPorId.set(o.id, o);
+    if (o.of_odoo_id) ofPorOfOdoo.set(`of:${o.of_odoo_id}`, o);
+  });
+  const ofDoPedido = (p) => ofPorId.get(p?.pedido_odoo_id) || ofPorOfOdoo.get(`of:${p?.of_odoo_id}`) || null;
+
+  const itemConcluidoNoPcp = (p, of) => {
+    if (!of) return false;
+    if (of.status_pcp === "concluido") return true;
+    let itensOf = [];
+    try {
+      itensOf = JSON.parse(of.itens_json || "[]");
+    } catch {
+      itensOf = [];
+    }
+    if (!Array.isArray(itensOf) || itensOf.length === 0) return false;
+    let indices = null;
+    try {
+      indices = JSON.parse(p.itens_indices || "null");
+    } catch {
+      indices = null;
+    }
+    if (!Array.isArray(indices) || indices.length === 0) {
+      indices = Number.isInteger(p.item_idx) ? [p.item_idx] : [];
+    }
+    if (indices.length === 0) return false;
+    return indices.every((idx) => {
+      const it = itensOf[idx];
+      return !!it && (it.concluido === true || String(it.status || "").toLowerCase() === "concluido");
+    });
+  };
+
   const somar = (modelo, metros, tipoEps, pronto, item) => {
     if (!modelo || metros <= 0) return;
     porModelo[modelo] += metros;
@@ -114,6 +150,8 @@ export function resumirColagem({ pedidos = [], pedidosOdoo = [] } = {}) {
     if (p.pedido_odoo_id) ofsComPedido.add(p.pedido_odoo_id);
     if (p.of_odoo_id) ofsComPedido.add(`of:${p.of_odoo_id}`);
     if (p.status === "finalizado" || p.status === "cancelado") return;
+    // OP já encerrada na Central PCP (OF concluída ou item concluído) não está mais "falta colar"
+    if (itemConcluidoNoPcp(p, ofDoPedido(p))) return;
     // Na tríade da Telha Bandeja, ignora telha_superior e bandeja_inferior para não contar 3x
     if (!contabilizaNaColagem(p)) return;
     const modelo = modeloColagem(p);
