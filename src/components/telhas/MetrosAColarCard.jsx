@@ -46,7 +46,7 @@ export default function MetrosAColarCard({ pedidos = [], pedidosOdoo = [] }) {
                 <span className="text-xs font-bold text-slate-400">metros</span>
               </div>
               <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                {resumo.qtd} pedido(s) distribuído(s) com EPS ou Bandeja em aberto
+                {resumo.qtd} pedido(s) · {resumo.ops} OP(s) com EPS ou Bandeja em aberto
               </p>
             </div>
           </button>

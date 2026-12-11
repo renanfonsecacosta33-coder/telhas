@@ -71,6 +71,8 @@ export function resumirColagem({ pedidos = [], pedidosOdoo = [] } = {}) {
   const porModelo = { eps: 0, manta: 0, eps_telha: 0, bandeja: 0 };
   const eps = {};
   const itens = [];
+  const pedidosUnicos = new Set();
+  const assinaturas = new Set();
   let total = 0;
   let prontos = 0;
   let qtd = 0;
@@ -126,6 +128,18 @@ export function resumirColagem({ pedidos = [], pedidosOdoo = [] } = {}) {
 
   const somar = (modelo, metros, tipoEps, pronto, item) => {
     if (!modelo || metros <= 0) return;
+    // Mesmo pedido + produto + metragem = mesma necessidade física: o Odoo às vezes
+    // abre mais de uma OF para o mesmo item e não pode ser somado duas vezes.
+    const numeroPedido = String(item.numero_pedido || "").trim();
+    const assinatura = [
+      (numeroPedido || item.id || "").toUpperCase(),
+      String(item.produto || "").trim().toUpperCase(),
+      metros.toFixed(2),
+      modelo,
+    ].join("|");
+    if (assinaturas.has(assinatura)) return;
+    assinaturas.add(assinatura);
+    pedidosUnicos.add(numeroPedido || item.id || assinatura);
     porModelo[modelo] += metros;
     total += metros;
     qtd += 1;
@@ -220,5 +234,5 @@ export function resumirColagem({ pedidos = [], pedidosOdoo = [] } = {}) {
       return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
     });
 
-  return { total, prontos, qtd, porModelo, porEps, itens };
+  return { total, prontos, qtd: pedidosUnicos.size, ops: qtd, porModelo, porEps, itens };
 }
