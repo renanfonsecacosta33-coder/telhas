@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Plus, Search, AlertTriangle, Package, Weight, Archive, X, Layers, Calendar, Download, History, Building2, Globe, BookOpen, ChevronDown, RefreshCw, Loader2, DollarSign, ClipboardCheck } from "lucide-react";
+import { Plus, Search, AlertTriangle, Package, Weight, Archive, X, Layers, Calendar, Download, History, Building2, Globe, BookOpen, ChevronDown, RefreshCw, Loader2, DollarSign, ClipboardCheck, Printer, Tag } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -14,6 +14,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import BobinaFormDialog from "@/components/bobinas/BobinaFormDialog";
+import ImprimirEtiquetasLoteBobinas from "@/components/bobinas/ImprimirEtiquetasLoteBobinas";
 import DeleteConfirmDialog from "@/components/stock/DeleteConfirmDialog";
 import BobinaCard, { getAlertaNivel } from "@/components/bobinas/BobinaCardShared";
 import PainelSolicitacoesReserva from "@/components/vendedor/PainelSolicitacoesReserva";
@@ -74,6 +75,8 @@ export default function Bobinas() {
   };
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editItem, setEditItem] = useState(null);
+  const [bobinasRecemCriadas, setBobinasRecemCriadas] = useState([]);
+  const [etiquetasLoteOpen, setEtiquetasLoteOpen] = useState(false);
   const [deleteItem, setDeleteItem] = useState(null);
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState("all");
@@ -889,7 +892,51 @@ export default function Bobinas() {
         ops={bobinaOpsModal ? (preBaixaOpsMap[bobinaOpsModal.id] || []) : []}
       />
 
-      <BobinaFormDialog open={dialogOpen} onClose={() => { setDialogOpen(false); setEditItem(null); }} editItem={editItem} />
+      {/* Aviso com atalho para imprimir as etiquetas das bobinas recém-cadastradas */}
+      {bobinasRecemCriadas.length > 0 && !etiquetasLoteOpen && (
+        <div className="fixed bottom-5 right-5 z-50 w-[320px] bg-card border-2 border-emerald-500 rounded-2xl shadow-2xl p-3.5 print:hidden">
+          <div className="flex items-start gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 shrink-0">
+              <Tag className="w-5 h-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-black text-foreground leading-tight">
+                {bobinasRecemCriadas.length} bobina(s) cadastrada(s)
+              </p>
+              <p className="text-[11px] font-semibold text-muted-foreground truncate">
+                {bobinasRecemCriadas.map((b) => b.codigo || "—").join(", ")}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBobinasRecemCriadas([])}
+              title="Dispensar"
+              className="text-muted-foreground hover:text-foreground shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <Button
+            onClick={() => setEtiquetasLoteOpen(true)}
+            className="w-full mt-3 gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+          >
+            <Printer className="w-4 h-4" /> Imprimir etiquetas
+          </Button>
+        </div>
+      )}
+
+      <ImprimirEtiquetasLoteBobinas
+        open={etiquetasLoteOpen}
+        onOpenChange={setEtiquetasLoteOpen}
+        bobinas={bobinasRecemCriadas}
+      />
+
+      <BobinaFormDialog
+        open={dialogOpen}
+        onClose={() => { setDialogOpen(false); setEditItem(null); }}
+        editItem={editItem}
+        onBobinasCriadas={(novas) => setBobinasRecemCriadas((prev) => [...prev, ...novas])}
+      />
       <DeleteConfirmDialog open={!!deleteItem} onClose={() => setDeleteItem(null)} onConfirm={() => deleteMutation.mutate(deleteItem.id)} itemName={deleteItem ? `${deleteItem.cor} - ${deleteItem.chapa}` : ""} />
       <ExportarBobinasDialog open={exportarDialogOpen} onOpenChange={setExportarDialogOpen} setorInicial="telhas" />
       <HistoricoReservasDialog open={historicoReservasOpen} onOpenChange={setHistoricoReservasOpen} setorFiltro="telhas" />

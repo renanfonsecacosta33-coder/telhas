@@ -27,7 +27,7 @@ const STATUS_OPTIONS = [
 
 const QUALIDADE_OPTIONS = ["GV", "PP", "FF", "FQ", "GL (IMP)"];
 
-export default function BobinaFormDialog({ open, onClose, editItem }) {
+export default function BobinaFormDialog({ open, onClose, editItem, onBobinasCriadas }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const { filialAtiva } = useFilial();
@@ -373,6 +373,7 @@ export default function BobinaFormDialog({ open, onClose, editItem }) {
         { duration: 8000 }
       );
       queryClient.invalidateQueries({ queryKey: ["bobinas"] });
+      if (onBobinasCriadas && criadas.length > 0) onBobinasCriadas(criadas);
       onClose();
     } catch (err) {
       console.error("Erro ao cadastrar lote de bobinas:", err);
@@ -540,6 +541,7 @@ export default function BobinaFormDialog({ open, onClose, editItem }) {
           acaoTipo: "criacao"
         });
         toast.success("Bobina adicionada!");
+        if (onBobinasCriadas) onBobinasCriadas([result]);
       }
       queryClient.invalidateQueries({ queryKey: ["bobinas"] });
       onClose();
