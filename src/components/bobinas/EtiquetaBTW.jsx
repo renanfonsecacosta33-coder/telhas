@@ -1,8 +1,5 @@
-import React, { useRef, useState, useEffect } from "react";
+import React, { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import QRCode from "qrcode";
-import html2canvas from "html2canvas";
-import jsPDF from "jspdf";
 import { Button } from "@/components/ui/button";
 import {
   Printer,
@@ -21,27 +18,23 @@ import {
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { toast } from "sonner";
-import {
-  cssEtiquetaBobina,
-  htmlEtiquetaBobina,
-  imprimirEtiquetas,
-} from "@/lib/etiquetaBobinaHtml";
+import { lerTamanhoEtiquetaPdf, salvarTamanhoEtiquetaPdf } from "@/lib/etiquetasBobinasPdf";
+import useEtiquetasBobinasPdf from "@/components/bobinas/useEtiquetasBobinasPdf";
+import EtiquetaBobinaPdfPreview from "@/components/bobinas/EtiquetaBobinaPdfPreview";
 
 /**
  * Etiqueta BTW / Industrial para Bobinas
  * Otimizada para Impressoras Térmicas (Elgin L42PRO, Zebra, Argox)
- * Suporta impressão direta via Iframe, janela pop-up, download em PDF de alta resolução e exportação ZPL.
+ * Prévia e impressão usam o mesmo PDF vetorial com páginas no tamanho do rolo.
+ * A exportação ZPL permanece disponível para envio pelo utilitário da impressora.
  */
 export default function EtiquetaBTW({ bobina, onClose }) {
-  const printRef = useRef(null);
-  const [tamanho, setTamanho] = useState(() => {
-    return localStorage.getItem("ajl_etiqueta_tamanho") || "100x150";
-  });
-  const [qrUrl, setQrUrl] = useState("");
+  const [tamanho, setTamanho] = useState(lerTamanhoEtiquetaPdf);
+  const bobinasPdf = useMemo(() => bobina ? [bobina] : [], [bobina]);
+  const { pdfUrl, pdfErro, baixarPdf, abrirPdf } = useEtiquetasBobinasPdf(bobinasPdf, tamanho);
   const [copiedZpl, setCopiedZpl] = useState(false);
   const [showGuiaElgin, setShowGuiaElgin] = useState(false);
   const [showDiagnostico, setShowDiagnostico] = useState(false);
-  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   const hoje = format(new Date(), "dd/MM/yyyy", { locale: ptBR });
   const horaAtual = format(new Date(), "HH:mm", { locale: ptBR });
@@ -70,23 +63,9 @@ export default function EtiquetaBTW({ bobina, onClose }) {
   const subCod = bobina?.sub_cod || "—";
   const setorLabel = isCorteDobra ? "CORTE E DOBRA" : "TELHAS METÁLICAS";
 
-  // Gerar QR Code apontando para o rastreio da bobina
-  useEffect(() => {
-    const baseUrl = window.location.origin;
-    const trackingUrl = `${baseUrl}/bobina-qr/${bobina?.id || bobina?.codigo || "0"}`;
-    QRCode.toDataURL(trackingUrl, {
-      width: 280,
-      margin: 1,
-      errorCorrectionLevel: "M",
-      color: { dark: "#000000", light: "#ffffff" }
-    })
-      .then(setQrUrl)
-      .catch((err) => console.error("Erro ao gerar QR da bobina:", err));
-  }, [bobina]);
-
   const handleMudarTamanho = (novoTamanho) => {
     setTamanho(novoTamanho);
-    localStorage.setItem("ajl_etiqueta_tamanho", novoTamanho);
+    salvarTamanhoEtiquetaPdf(novoTamanho);
   };
 
   // Código ZPL nativo para impressoras térmicas (Elgin L42PRO / Zebra / Argox)
@@ -177,55 +156,16 @@ export default function EtiquetaBTW({ bobina, onClose }) {
     toast.success("Arquivo .ZPL baixado para envio direto!");
   };
 
-  // Gerar PDF direto (100% à prova de bloqueador de pop-ups e driver do navegador)
-  const handleDownloadPdf = async () => {
-    const el = printRef.current;
-    if (!el) return;
-    setDownloadingPdf(true);
-    toast.info("Gerando PDF em alta definição para a Elgin...");
-
-    try {
-      const canvas = await html2canvas(el, {
-        scale: 3,
-        useCORS: true,
-        backgroundColor: "#ffffff",
-        logging: false,
-      });
-
-      const imgData = canvas.toDataURL("image/png");
-      const pdfW = 100;
-      const pdfH = tamanho === "100x150" ? 150 : tamanho === "100x75" ? 75 : 50;
-
-      const pdf = new jsPDF({
-        orientation: "portrait",
-        unit: "mm",
-        format: [pdfW, pdfH]
-      });
-
-      pdf.addImage(imgData, "PNG", 0, 0, pdfW, pdfH);
-      pdf.save(`Etiqueta_${codigo}_${tamanho}.pdf`);
-      toast.success("PDF baixado! Você pode abrir e imprimir na Elgin.");
-    } catch (err) {
-      console.error("Erro ao gerar PDF da etiqueta:", err);
-      toast.error("Erro ao gerar PDF.");
-    } finally {
-      setDownloadingPdf(false);
-    }
+  const handleDownloadPdf = () => {
+    baixarPdf();
   };
 
-  // Impressão em milímetros: a etiqueta sai exatamente no tamanho do rolo (Elgin L42 Pro Full)
   const handlePrint = () => {
-    try {
-      imprimirEtiquetas(
-        htmlEtiquetaBobina(bobina, { qrUrl, tamanho }),
-        tamanho,
-        `Etiqueta ${codigo} - Elgin L42PRO`
-      );
-      toast.info("Abrindo janela de impressão para a Elgin...");
-    } catch (err) {
-      console.error("Erro ao imprimir:", err);
-      toast.error("Não foi possível abrir a impressão. Use 'Baixar PDF' como alternativa.");
+    if (!abrirPdf()) {
+      toast.error("O navegador bloqueou a nova aba. Use Baixar PDF e abra o arquivo para imprimir.");
+      return;
     }
+    toast.info("PDF aberto. Selecione o papel da etiqueta e tamanho real (100%) ao imprimir.");
   };
 
   return createPortal(
@@ -324,31 +264,21 @@ export default function EtiquetaBTW({ bobina, onClose }) {
           </div>
         </div>
 
-        {/* Diagnóstico Rápido: Se a impressora não responder fisicamente */}
         {showDiagnostico && (
-          <div className="px-5 py-3 bg-amber-50/90 dark:bg-amber-950/40 border-b border-amber-300 dark:border-amber-900 text-xs text-amber-950 dark:text-amber-100 space-y-2 shrink-0 animate-in fade-in-50">
-            <div className="flex items-center gap-1.5 font-bold text-amber-900 dark:text-amber-300">
-              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-              Checklist de 1 minuto: O que fazer se a Elgin não puxar a etiqueta:
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-1">
-              <div className="bg-background p-2.5 rounded-lg border border-amber-200 dark:border-amber-800 space-y-1">
-                <strong className="text-amber-800 dark:text-amber-300 block">1. Fila de impressão travada:</strong>
-                <p className="text-muted-foreground leading-relaxed">
-                  Se a etiqueta anterior deu erro, ela fica presa na fila do Windows. Aperte <kbd className="bg-muted px-1 rounded">Win+R</kbd>, digite <code className="font-bold">control printers</code>, abra a <strong>ELGIN L42PRO</strong> e clique em <em>"Cancelar todos os documentos"</em>.
-                </p>
+          <div className="shrink-0 space-y-2 border-b border-border bg-muted px-5 py-3 text-xs">
+            <p className="font-bold text-foreground">A etiqueta ficou pequena ou girada no canto?</p>
+            <div className="grid gap-2.5 md:grid-cols-3">
+              <div className="space-y-1 rounded-lg border border-border bg-card p-2.5">
+                <strong>1. Confira o papel no computador:</strong>
+                <p className="text-muted-foreground">O rolo físico não define o tamanho no computador. Selecione {tamanho.replace("x", " × ")} mm tanto na impressão do PDF quanto nas preferências da Elgin, não A4 ou Carta.</p>
               </div>
-              <div className="bg-background p-2.5 rounded-lg border border-amber-200 dark:border-amber-800 space-y-1">
-                <strong className="text-amber-800 dark:text-amber-300 block">2. Luz do LED da Elgin:</strong>
-                <p className="text-muted-foreground leading-relaxed">
-                  Se o LED estiver <strong>Vermelho piscando</strong>, a impressora travou no sensor. Feche bem a tampa e <strong>segure o botão FEED por 3 segundos</strong> até ela calibrar o papel e a luz ficar <strong>Verde fixa</strong>.
-                </p>
+              <div className="space-y-1 rounded-lg border border-border bg-card p-2.5">
+                <strong>2. Desative a redução:</strong>
+                <p className="text-muted-foreground">Use tamanho real (100%), {tamanho === "100x150" ? "retrato" : "paisagem"} e uma página por folha. Não selecione várias páginas por folha ou ajuste automático.</p>
               </div>
-              <div className="bg-background p-2.5 rounded-lg border border-amber-200 dark:border-amber-800 space-y-1">
-                <strong className="text-amber-800 dark:text-amber-300 block">3. Baixar em PDF (Alternativa 100%):</strong>
-                <p className="text-muted-foreground leading-relaxed">
-                  Clique no botão <strong>"Baixar PDF"</strong> no rodapé. Você pode abrir o PDF no Adobe Acrobat ou Edge e mandar imprimir direto na Elgin sem depender de pop-up.
-                </p>
+              <div className="space-y-1 rounded-lg border border-border bg-card p-2.5">
+                <strong>3. Compare com o PDF:</strong>
+                <p className="text-muted-foreground">A prévia mostra o próprio arquivo de impressão. Se ele ocupa a página no PDF mas sai pequeno no papel, confira a escala e o formato nas preferências da impressora. Use Baixar PDF para abrir em outro leitor.</p>
               </div>
             </div>
           </div>
@@ -359,17 +289,16 @@ export default function EtiquetaBTW({ bobina, onClose }) {
           <div className="px-5 py-3 bg-blue-50/80 dark:bg-blue-950/30 border-b border-blue-200 dark:border-blue-900 text-xs text-blue-950 dark:text-blue-100 space-y-2 shrink-0 animate-in fade-in-50">
             <div className="flex items-center gap-1.5 font-bold text-blue-800 dark:text-blue-300">
               <Sparkles className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-              Instruções para a etiqueta sair perfeita na ELGIN L42PRO:
+              Configuração do papel e da escala na ELGIN L42PRO:
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
               <div className="bg-background/80 p-2.5 rounded-lg border border-blue-200/60 dark:border-blue-800/40 space-y-1">
-                <strong className="text-blue-700 dark:text-blue-300 block">1. Na janela de impressão do Chrome:</strong>
+                <strong className="text-blue-700 dark:text-blue-300 block">1. Na janela de impressão do PDF:</strong>
                 <ul className="list-disc pl-4 space-y-0.5 text-muted-foreground">
                   <li>Destino: <strong>ELGIN L42PRO FULL</strong></li>
-                  <li>Clique em <strong>Mais definições</strong></li>
-                  <li>Margens: selecione <strong>Nenhuma</strong> <span className="text-red-600 dark:text-red-400 font-bold">(OBRIGATÓRIO)</span></li>
-                  <li>Cabeçalhos e rodapés: <strong>DESMARCADO</strong></li>
-                  <li>Escala: <strong>100%</strong> ou <strong>Ajustar à área imprimível</strong></li>
+                  <li>Papel: <strong>{tamanho.replace("x", " × ")} mm</strong>, igual ao rolo</li>
+                  <li>Escala: <strong>Tamanho real (100%)</strong>, nunca ajustar à página</li>
+                  <li>Orientação: <strong>{tamanho === "100x150" ? "Retrato" : "Paisagem"}</strong>; <strong>1 página por folha</strong></li>
                 </ul>
               </div>
               <div className="bg-background/80 p-2.5 rounded-lg border border-blue-200/60 dark:border-blue-800/40 space-y-1">
@@ -377,7 +306,7 @@ export default function EtiquetaBTW({ bobina, onClose }) {
                 <ul className="list-disc pl-4 space-y-0.5 text-muted-foreground">
                   <li>Painel de Controle → Impressoras → Elgin L42PRO</li>
                   <li>Preferências de Impressão → <strong>Configurar Página</strong></li>
-                  <li>Defina Largura: <strong>100 mm</strong> / Altura: <strong>150 mm</strong></li>
+                  <li>Defina Largura: <strong>100 mm</strong> / Altura: <strong>{tamanho.split("x")[1]} mm</strong></li>
                   <li>Aba Estoque / Mídia: <strong>Etiqueta com Espaçamento (Gap)</strong></li>
                 </ul>
               </div>
@@ -385,19 +314,8 @@ export default function EtiquetaBTW({ bobina, onClose }) {
           </div>
         )}
 
-        {/* Área Visual da Etiqueta (Preview) — mesmo desenho da impressão, em milímetros */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 flex justify-center bg-slate-100/70 dark:bg-slate-900/50">
-          <div
-            ref={printRef}
-            className="bg-white text-black shadow-xl overflow-hidden"
-            style={{
-              width: "380px",
-              height: tamanho === "100x150" ? "570px" : tamanho === "100x75" ? "285px" : "190px",
-            }}
-            dangerouslySetInnerHTML={{
-              __html: `<style>${cssEtiquetaBobina(tamanho)}</style>${htmlEtiquetaBobina(bobina, { qrUrl, tamanho })}`,
-            }}
-          />
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
+          <EtiquetaBobinaPdfPreview url={pdfUrl} erro={pdfErro} tamanho={tamanho} />
         </div>
 
         {/* Rodapé com Ações */}
@@ -439,14 +357,14 @@ export default function EtiquetaBTW({ bobina, onClose }) {
               variant="secondary"
               size="sm"
               onClick={handleDownloadPdf}
-              disabled={downloadingPdf}
+              disabled={!pdfUrl}
               className="gap-1.5 text-xs font-bold bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-800"
-              title="Baixar em arquivo PDF (alternativa infalível)"
+              title="Baixar o mesmo PDF da prévia, com o tamanho físico da etiqueta"
             >
-              {downloadingPdf ? (
+              {!pdfUrl ? (
                 <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Gerando PDF...</span>
+                  {!pdfErro && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{pdfErro ? "PDF indisponível" : "Gerando PDF..."}</span>
                 </>
               ) : (
                 <>
@@ -464,10 +382,11 @@ export default function EtiquetaBTW({ bobina, onClose }) {
             <Button
               size="sm"
               onClick={handlePrint}
+              disabled={!pdfUrl}
               className="gap-2 bg-primary text-primary-foreground font-bold hover:opacity-90 shadow-md"
             >
               <Printer className="w-4 h-4" />
-              Imprimir na Elgin ({tamanho})
+              Abrir PDF para imprimir
             </Button>
           </div>
         </div>
