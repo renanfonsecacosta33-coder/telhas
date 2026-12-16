@@ -7,11 +7,8 @@ import { Button } from "@/components/ui/button";
 import {
   Printer,
   X,
-  Copy,
   Check,
   FileCode,
-  QrCode,
-  Info,
   ChevronDown,
   ChevronUp,
   Settings,
@@ -19,12 +16,16 @@ import {
   Maximize2,
   Download,
   AlertTriangle,
-  RefreshCw,
   Loader2
 } from "lucide-react";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { toast } from "sonner";
+import {
+  cssEtiquetaBobina,
+  htmlEtiquetaBobina,
+  imprimirEtiquetas,
+} from "@/lib/etiquetaBobinaHtml";
 
 /**
  * Etiqueta BTW / Industrial para Bobinas
@@ -212,95 +213,19 @@ export default function EtiquetaBTW({ bobina, onClose }) {
     }
   };
 
-  // Impressão Robusta: Tenta via Iframe Invisível primeiro (zero bloqueador de popup), com fallback para Janela Nova
+  // Impressão em milímetros: a etiqueta sai exatamente no tamanho do rolo (Elgin L42 Pro Full)
   const handlePrint = () => {
-    const el = printRef.current;
-    if (!el) return;
-
-    const pageW = "100mm";
-    const pageH = tamanho === "100x150" ? "150mm" : tamanho === "100x75" ? "75mm" : "50mm";
-    // Altura calculada estritamente para NUNCA estourar a página térmica e evitar quebra em 2 folhas
-    const wrapperH = tamanho === "100x150" ? "134mm" : tamanho === "100x75" ? "67mm" : "44mm";
-
-    const fullHtml = `
-      <!DOCTYPE html>
-      <html lang="pt-BR">
-        <head>
-          <meta charset="utf-8" />
-          <title>Etiqueta ${codigo} - Elgin L42PRO</title>
-          <style>
-            @page {
-              size: ${pageW} ${pageH};
-              margin: 0mm !important;
-            }
-            * {
-              box-sizing: border-box !important;
-              margin: 0;
-              padding: 0;
-              -webkit-print-color-adjust: exact !important;
-              print-color-adjust: exact !important;
-            }
-            html, body {
-              width: ${pageW} !important;
-              height: ${wrapperH} !important;
-              max-height: ${wrapperH} !important;
-              margin: 0 !important;
-              padding: 0 !important;
-              background: #ffffff !important;
-              color: #000000 !important;
-              font-family: Arial, Helvetica, sans-serif !important;
-              display: flex !important;
-              flex-direction: column !important;
-              align-items: center !important;
-              justify-content: flex-start !important;
-              overflow: hidden !important;
-              page-break-after: avoid !important;
-              break-after: avoid !important;
-            }
-            .etq-print-wrapper {
-              width: 95mm !important;
-              height: ${wrapperH} !important;
-              max-height: ${wrapperH} !important;
-              margin: 1.5mm auto 0 auto !important;
-              box-sizing: border-box !important;
-              display: flex !important;
-              flex-direction: column !important;
-              page-break-inside: avoid !important;
-              break-inside: avoid !important;
-              page-break-after: avoid !important;
-              break-after: avoid !important;
-              overflow: hidden !important;
-            }
-          </style>
-        </head>
-        <body>
-          <div class="etq-print-wrapper">
-            ${el.innerHTML}
-          </div>
-        </body>
-      </html>
-    `;
-
-    toast.info("Abrindo janela de impressão para a Elgin...");
-
-    const janela = window.open("", "_blank", "width=850,height=750");
-    if (!janela) {
-      toast.error("O navegador bloqueou a janela. Por favor, permita pop-ups ou clique em 'Baixar PDF'!");
-      return;
+    try {
+      imprimirEtiquetas(
+        htmlEtiquetaBobina(bobina, { qrUrl, tamanho }),
+        tamanho,
+        `Etiqueta ${codigo} - Elgin L42PRO`
+      );
+      toast.info("Abrindo janela de impressão para a Elgin...");
+    } catch (err) {
+      console.error("Erro ao imprimir:", err);
+      toast.error("Não foi possível abrir a impressão. Use 'Baixar PDF' como alternativa.");
     }
-    janela.document.open();
-    janela.document.write(fullHtml);
-    janela.document.close();
-    janela.focus();
-
-    setTimeout(() => {
-      try {
-        janela.focus();
-        janela.print();
-      } catch (e) {
-        console.error("Erro ao imprimir:", e);
-      }
-    }, 450);
   };
 
   return createPortal(
@@ -460,251 +385,19 @@ export default function EtiquetaBTW({ bobina, onClose }) {
           </div>
         )}
 
-        {/* Área Visual da Etiqueta (Preview) */}
+        {/* Área Visual da Etiqueta (Preview) — mesmo desenho da impressão, em milímetros */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 flex justify-center bg-slate-100/70 dark:bg-slate-900/50">
           <div
             ref={printRef}
-            className="bg-white text-black shadow-xl rounded-sm transition-all duration-200 overflow-hidden"
+            className="bg-white text-black shadow-xl overflow-hidden"
             style={{
               width: "380px",
               height: tamanho === "100x150" ? "570px" : tamanho === "100x75" ? "285px" : "190px",
-              border: "3px solid #000",
-              display: "flex",
-              flexDirection: "column",
-              boxSizing: "border-box",
-              fontFamily: "Arial, Helvetica, sans-serif"
             }}
-          >
-            {/* ============================================================ */}
-            {/* FORMATO 100x150 mm (TAMANHO INDUSTRIAL - ROLO DA ELGIN) */}
-            {/* ============================================================ */}
-            {tamanho === "100x150" ? (
-              <div style={{ display: "flex", flexDirection: "column", height: "100%", padding: "4px", boxSizing: "border-box", overflow: "hidden" }}>
-                {/* Cabeçalho */}
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: "2px solid #000", paddingBottom: "4px" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                    <div style={{
-                      width: "30px", height: "30px", border: "2px solid #000", color: "#000",
-                      display: "flex", alignItems: "center", justifyContent: "center",
-                      fontWeight: 900, fontSize: "18px", borderRadius: "3px"
-                    }}>
-                      A
-                    </div>
-                    <div>
-                      <div style={{ fontSize: "15px", fontWeight: 900, letterSpacing: "0.5px", lineHeight: 1.1, color: "#000" }}>
-                        AJL FERRO &amp; AÇO
-                      </div>
-                      <div style={{ fontSize: "8px", fontWeight: 800, color: "#000", letterSpacing: "0.5px" }}>
-                        SISTEMA DE RASTREABILIDADE
-                      </div>
-                    </div>
-                  </div>
-                  <div style={{ textAlign: "right" }}>
-                    <div style={{ fontSize: "7.5px", color: "#000", fontWeight: 700 }}>ENTRADA EM</div>
-                    <div style={{ fontSize: "11px", fontWeight: 900, color: "#000" }}>{dataExib}</div>
-                  </div>
-                </div>
-
-                {/* Bloco Gigante do Código da Bobina */}
-                <div style={{
-                  margin: "4px 0 4px 0",
-                  border: "2.5px solid #000",
-                  background: "#fff",
-                  color: "#000",
-                  padding: "4px 8px",
-                  borderRadius: "3px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between"
-                }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: "9px", letterSpacing: "0.6px", fontWeight: 900, color: "#000" }}>
-                      CÓDIGO DA BOBINA
-                    </div>
-                    <div style={{ fontSize: "50px", fontWeight: 900, lineHeight: 0.92, letterSpacing: "-1.5px", color: "#000", whiteSpace: "nowrap" }}>
-                      {codigo}
-                    </div>
-                  </div>
-                  <div style={{ textAlign: "right" }}>
-                    <div style={{ fontSize: "8.5px", fontWeight: 900, color: "#000" }}>SUB. CÓD.</div>
-                    <div style={{ fontSize: "16px", fontWeight: 900, color: "#000" }}>{subCod}</div>
-                    <div style={{ fontSize: "9.5px", fontWeight: 900, border: "1.5px solid #000", color: "#000", padding: "1px 5px", borderRadius: "2px", marginTop: "2px", display: "inline-block" }}>
-                      {qualidade}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Grid Técnico Industrial */}
-                <div style={{ display: "flex", flexDirection: "column", border: "1.5px solid #000", borderRadius: "3px", overflow: "hidden" }}>
-                  {/* Linha 1: Dimensões + Chapa Real */}
-                  <div style={{ display: "flex", borderBottom: "1.5px solid #000" }}>
-                    <div style={{ flex: 1, padding: "3px 6px", borderRight: "1.5px solid #000" }}>
-                      <div style={{ fontSize: "8px", fontWeight: 700, color: "#000" }}>DIMENSÕES / LARGURA</div>
-                      <div style={{ fontSize: "15px", fontWeight: 900, color: "#000" }}>{dim}</div>
-                    </div>
-                    <div style={{ flex: 1, padding: "3px 6px" }}>
-                      <div style={{ fontSize: "8px", fontWeight: 700, color: "#000" }}>CHAPA REAL (ESPESSURA)</div>
-                      <div style={{ fontSize: "15px", fontWeight: 900, color: "#000" }}>{chapaReal} mm</div>
-                    </div>
-                  </div>
-
-                  {/* Linha 2: Cor / Chapa Utilizada + Qualidade */}
-                  <div style={{ display: "flex", borderBottom: "1.5px solid #000" }}>
-                    <div style={{ flex: 1, padding: "3px 6px", borderRight: "1.5px solid #000" }}>
-                      <div style={{ fontSize: "8px", fontWeight: 700, color: "#000" }}>
-                        {isCorteDobra ? "CHAPA UTILIZADA" : "COR DA BOBINA"}
-                      </div>
-                      <div style={{ fontSize: "14px", fontWeight: 900, color: "#000" }}>
-                        {isCorteDobra ? chapaUtilizada : corBobina}
-                      </div>
-                    </div>
-                    <div style={{ flex: 1, padding: "3px 6px" }}>
-                      <div style={{ fontSize: "8px", fontWeight: 700, color: "#000" }}>QUALIDADE / MATÉRIA-PRIMA</div>
-                      <div style={{ fontSize: "14px", fontWeight: 900, color: "#000" }}>{qualidade}</div>
-                    </div>
-                  </div>
-
-                  {/* Linha 3: Fornecedor + NF Origem */}
-                  <div style={{ display: "flex", borderBottom: "1.5px solid #000" }}>
-                    <div style={{ flex: 1.3, padding: "3px 6px", borderRight: "1.5px solid #000", overflow: "hidden" }}>
-                      <div style={{ fontSize: "8px", fontWeight: 700, color: "#000" }}>FORNECEDOR / USINA</div>
-                      <div style={{ fontSize: "12px", fontWeight: 900, color: "#000", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                        {fornecedor}
-                      </div>
-                    </div>
-                    <div style={{ flex: 0.9, padding: "3px 6px" }}>
-                      <div style={{ fontSize: "8px", fontWeight: 700, color: "#000" }}>NF DE ORIGEM</div>
-                      <div style={{ fontSize: "14px", fontWeight: 900, color: "#000" }}>{nfOrigem}</div>
-                    </div>
-                  </div>
-
-                  {/* Linha 4: Pesos */}
-                  <div style={{ display: "flex", borderTop: "1.5px solid #000", background: "#fff" }}>
-                    <div style={{ flex: 1, padding: "4px 6px", borderRight: "1.5px solid #000" }}>
-                      <div style={{ fontSize: "8px", fontWeight: 800, color: "#000" }}>PESO BRUTO (INICIAL)</div>
-                      <div style={{ fontSize: "16px", fontWeight: 900, color: "#000" }}>{pesoBruto}</div>
-                    </div>
-                    <div style={{ flex: 1.2, padding: "4px 6px" }}>
-                      <div style={{ fontSize: "8px", fontWeight: 900, color: "#000" }}>PESO LÍQUIDO (ESTOQUE)</div>
-                      <div style={{ fontSize: "19px", fontWeight: 900, color: "#000" }}>{pesoAtual}</div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Bloco Inferior: QR Code de Rastreamento */}
-                <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "4px", padding: "4px", border: "1.5px solid #000", borderRadius: "3px" }}>
-                  <div style={{ width: "68px", height: "68px", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                    {qrUrl ? (
-                      <img src={qrUrl} alt="QR Code" style={{ width: "64px", height: "64px", display: "block" }} />
-                    ) : (
-                      <div style={{ fontSize: "8px", textAlign: "center" }}>QR Code</div>
-                    )}
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: "11px", fontWeight: 900, color: "#000" }}>
-                      RASTREABILIDADE DIGITAL
-                    </div>
-                    <div style={{ fontSize: "8px", color: "#222", marginTop: "1px", lineHeight: 1.2 }}>
-                      Bipe com a câmera do celular ou leitor 2D para consultar histórico, OPs vinculadas e consumo desta bobina.
-                    </div>
-                    <div style={{ marginTop: "2px", fontSize: "8.5px", fontWeight: 900, color: "#000" }}>
-                      SETOR: {setorLabel}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Rodapé da Etiqueta */}
-                <div style={{ marginTop: "auto", paddingTop: "3px", display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "7.5px", color: "#333", fontWeight: 700 }}>
-                  <span>AJL FERRO &amp; AÇO — SISTEMA DE FÁBRICAS</span>
-                  <span>Emissão: {hoje} {horaAtual}</span>
-                </div>
-              </div>
-            ) : tamanho === "100x75" ? (
-              /* ============================================================ */
-              /* FORMATO 100x75 mm (COMPACTO MÉDIO) */
-              /* ============================================================ */
-              <div style={{ display: "flex", flexDirection: "column", height: "100%", padding: "5px" }}>
-                {/* Header compacto */}
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: "1.5px solid #000", paddingBottom: "3px" }}>
-                  <div style={{ fontSize: "38px", fontWeight: 900, color: "#000", lineHeight: 0.95, letterSpacing: "-1px" }}>
-                    {codigo}
-                  </div>
-                  <div style={{ textAlign: "right" }}>
-                    <div style={{ fontSize: "11px", fontWeight: 900 }}>AJL FERRO &amp; AÇO</div>
-                    <div style={{ fontSize: "8px", color: "#555" }}>{qualidade} | {dataExib}</div>
-                  </div>
-                </div>
-
-                {/* Grid 100x75 */}
-                <div style={{ flex: 1, display: "flex", flexDirection: "column", marginTop: "4px", border: "1px solid #000" }}>
-                  <div style={{ display: "flex", borderBottom: "1px solid #000", flex: 1 }}>
-                    <div style={{ flex: 1, padding: "2px 5px", borderRight: "1px solid #000", background: "#f8f8f8" }}>
-                      <span style={{ fontSize: "7.5px", fontWeight: 700, color: "#555" }}>DIMENSÕES: </span>
-                      <strong style={{ fontSize: "12px" }}>{dim}</strong>
-                    </div>
-                    <div style={{ flex: 1, padding: "2px 5px" }}>
-                      <span style={{ fontSize: "7.5px", fontWeight: 700, color: "#555" }}>CHAPA: </span>
-                      <strong style={{ fontSize: "12px" }}>{chapaReal} mm</strong>
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", borderBottom: "1px solid #000", flex: 1 }}>
-                    <div style={{ flex: 1, padding: "2px 5px", borderRight: "1px solid #000" }}>
-                      <span style={{ fontSize: "7.5px", fontWeight: 700, color: "#555" }}>COR/UTIL: </span>
-                      <strong style={{ fontSize: "11px" }}>{isCorteDobra ? chapaUtilizada : corBobina}</strong>
-                    </div>
-                    <div style={{ flex: 1, padding: "2px 5px" }}>
-                      <span style={{ fontSize: "7.5px", fontWeight: 700, color: "#555" }}>NF ORIGEM: </span>
-                      <strong style={{ fontSize: "12px" }}>{nfOrigem}</strong>
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", borderBottom: "1px solid #000", flex: 1 }}>
-                    <div style={{ flex: 1, padding: "2px 5px" }}>
-                      <span style={{ fontSize: "7.5px", fontWeight: 700, color: "#555" }}>FORNECEDOR: </span>
-                      <strong style={{ fontSize: "11px" }}>{fornecedor}</strong>
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", background: "#f0f0f0", flex: 1.2, alignItems: "center" }}>
-                    <div style={{ flex: 1, padding: "3px 5px", borderRight: "1px solid #000" }}>
-                      <span style={{ fontSize: "7.5px", fontWeight: 700 }}>PESO BRUTO: </span>
-                      <strong style={{ fontSize: "12px" }}>{pesoBruto}</strong>
-                    </div>
-                    <div style={{ flex: 1, padding: "3px 5px" }}>
-                      <span style={{ fontSize: "7.5px", fontWeight: 800 }}>PESO LÍQUIDO: </span>
-                      <strong style={{ fontSize: "14px" }}>{pesoAtual}</strong>
-                    </div>
-                  </div>
-                </div>
-
-                {/* QR mini */}
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: "4px" }}>
-                  <div style={{ fontSize: "7.5px", color: "#555" }}>
-                    Rastreabilidade Digital AJL — {setorLabel}
-                  </div>
-                  {qrUrl && <img src={qrUrl} alt="QR" style={{ width: "32px", height: "32px" }} />}
-                </div>
-              </div>
-            ) : (
-              /* ============================================================ */
-              /* FORMATO 100x50 mm (ULTRA COMPACTO) */
-              /* ============================================================ */
-              <div style={{ display: "flex", flexDirection: "column", height: "100%", padding: "4px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1.5px solid #000" }}>
-                  <div style={{ fontSize: "32px", fontWeight: 900, lineHeight: 0.95, letterSpacing: "-0.5px" }}>{codigo}</div>
-                  <div style={{ fontSize: "12px", fontWeight: 900 }}>AJL FERRO &amp; AÇO</div>
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2px", fontSize: "9px", marginTop: "3px" }}>
-                  <div>Largura: <strong>{dim}</strong></div>
-                  <div>Chapa: <strong>{chapaReal} mm</strong></div>
-                  <div>Cor: <strong>{isCorteDobra ? chapaUtilizada : corBobina}</strong></div>
-                  <div>NF: <strong>{nfOrigem}</strong></div>
-                </div>
-                <div style={{ marginTop: "auto", display: "flex", justifyContent: "space-between", background: "#000", color: "#fff", padding: "2px 6px", borderRadius: "2px" }}>
-                  <span style={{ fontSize: "9px", fontWeight: 700 }}>PESO ATUAL:</span>
-                  <strong style={{ fontSize: "12px" }}>{pesoAtual}</strong>
-                </div>
-              </div>
-            )}
-          </div>
+            dangerouslySetInnerHTML={{
+              __html: `<style>${cssEtiquetaBobina(tamanho)}</style>${htmlEtiquetaBobina(bobina, { qrUrl, tamanho })}`,
+            }}
+          />
         </div>
 
         {/* Rodapé com Ações */}
