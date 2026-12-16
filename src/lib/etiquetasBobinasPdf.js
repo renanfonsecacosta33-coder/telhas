@@ -27,6 +27,16 @@ function texto(pdf, valor, x, y, largura, pontos, negrito = false, maxLinhas = 1
   pdf.text(visiveis, x, y, { lineHeightFactor: 1.1 });
 }
 
+// Identificadores precisam sair completos, sem quebras nem reticências.
+function textoIdentificador(pdf, valor, x, y, largura, pontos) {
+  const conteudo = String(valor ?? "").replace(/[\r\n]+/g, " ");
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(pontos);
+  const larguraTexto = pdf.getTextWidth(conteudo);
+  if (larguraTexto > largura) pdf.setFontSize(pontos * largura / larguraTexto);
+  pdf.text(conteudo, x, y);
+}
+
 function desenharQr(pdf, conteudo, x, y, lado) {
   const qr = QRCode.create(conteudo, { errorCorrectionLevel: "M" });
   const n = qr.modules.size;
@@ -59,7 +69,7 @@ function desenharCompleta(pdf, d, altura, rastreio) {
   texto(pdf, "CÓDIGO DA BOBINA", 5, linhaTopo + 3, 65, grande ? 6.5 : 5.5, true);
   texto(pdf, d.codigo, 5, linhaCodigo - 2, 67, grande ? 40 : 25, true);
   texto(pdf, "SUB. COD.", 76, linhaTopo + 3, 18, 5.8, true);
-  texto(pdf, d.subCod, 76, linhaTopo + 7, 18, grande ? 10 : 8, true);
+  textoIdentificador(pdf, d.subCod, 76, linhaTopo + 7, 18, grande ? 10 : 8);
   texto(pdf, d.qualidade, 76, linhaCodigo - 1, 18, grande ? 10 : 7, true);
   pdf.line(5, linhaCodigo, 95, linhaCodigo);
   const campos = [["DIMENSÕES / LARGURA", d.largura], ["CHAPA REAL (ESPESSURA)", d.chapa], ["COR DA BOBINA", d.cor], ["QUALIDADE / MATÉRIA-PRIMA", d.qualidade], ["FORNECEDOR / USINA", d.fornecedor], ["NF DE ORIGEM", d.nf], ["PESO BRUTO (INICIAL)", d.pesoBruto], ["PESO LÍQUIDO (ESTOQUE)", d.pesoLiquido]];
