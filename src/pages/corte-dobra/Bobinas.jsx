@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Plus, Search, Archive, AlertTriangle, Package, Weight, X, Calendar, Download, History, BookOpen, ChevronDown, RefreshCw, Loader2, ClipboardCheck } from "lucide-react";
+import { Plus, Search, Archive, AlertTriangle, Package, Weight, X, Calendar, Download, History, BookOpen, ChevronDown, RefreshCw, Loader2, ClipboardCheck, Printer, Tag } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -26,6 +26,8 @@ import { getTimestampArquivamento, matchBobinaBuscaData, matchBobinaFiltroDataEx
 import ExportarBobinasDialog from "@/components/bobinas/ExportarBobinasDialog";
 import HistoricoReservasDialog from "@/components/bobinas/HistoricoReservasDialog";
 import AuditoriaBaixasBobinaModal from "@/components/bobinas/AuditoriaBaixasBobinaModal";
+import ImprimirEtiquetasLoteBobinas from "@/components/bobinas/ImprimirEtiquetasLoteBobinas";
+import SelecionarBobinasEtiquetasDialog from "@/components/bobinas/SelecionarBobinasEtiquetasDialog";
 import { auditarModificacaoBobina } from "@/lib/auditHelper";
 import { useAuth } from "@/lib/AuthContext";
 
@@ -48,6 +50,11 @@ export default function BobinasCD() {
   const [ordenacao, setOrdenacao] = useState("none");
   const [popModalOpen, setPopModalOpen] = useState(false);
   const [popModalKey, setPopModalKey] = useState("BOBINA_LANCAR");
+  const [bobinasRecemCriadas, setBobinasRecemCriadas] = useState([]);
+  const [etiquetasLoteOpen, setEtiquetasLoteOpen] = useState(false);
+  const [selecionarEtiquetasOpen, setSelecionarEtiquetasOpen] = useState(false);
+  const [bobinasParaEtiqueta, setBobinasParaEtiqueta] = useState([]);
+  const [etiquetaSelecaoPrintOpen, setEtiquetaSelecaoPrintOpen] = useState(false);
   const queryClient = useQueryClient();
 
   const extrairLista = (res) => {
@@ -180,7 +187,13 @@ export default function BobinasCD() {
       });
       return result;
     },
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["bobinas-cd"] }); queryClient.refetchQueries({ queryKey: ["bobinas-cd"] }); setDialogOpen(false); toast.success("Bobina adicionada!"); },
+    onSuccess: (nova) => {
+      queryClient.invalidateQueries({ queryKey: ["bobinas-cd"] });
+      queryClient.refetchQueries({ queryKey: ["bobinas-cd"] });
+      setDialogOpen(false);
+      if (nova?.id) setBobinasRecemCriadas((prev) => [...prev, nova]);
+      toast.success("Bobina adicionada!");
+    },
     onError: (err) => {
       console.error("Erro ao adicionar bobina CD:", err);
       let msg = "Erro ao adicionar bobina";
@@ -519,6 +532,15 @@ export default function BobinasCD() {
             <Download className="w-4 h-4" />
             Exportar Planilha (Odoo)
           </Button>
+          <Button
+            variant="outline"
+            onClick={() => setSelecionarEtiquetasOpen(true)}
+            className="gap-2 border-teal-500/40 text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/30"
+            title="Escolher bobinas e imprimir todas as etiquetas de uma só vez"
+          >
+            <Printer className="w-4 h-4" />
+            Imprimir Etiquetas
+          </Button>
           <Button onClick={() => { setEditItem(null); setDialogOpen(true); }} className="gap-2">
             <Plus className="w-4 h-4" /> Nova Bobina
           </Button>
@@ -726,6 +748,64 @@ export default function BobinasCD() {
       <div className="mt-6">
         <PainelTransferencias setor="corte_dobra" />
       </div>
+
+      {/* Aviso com atalho para imprimir as etiquetas das bobinas recém-cadastradas */}
+      {bobinasRecemCriadas.length > 0 && !etiquetasLoteOpen && (
+        <div className="fixed bottom-5 right-5 z-50 w-[320px] bg-card border-2 border-emerald-500 rounded-2xl shadow-2xl p-3.5 print:hidden">
+          <div className="flex items-start gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 shrink-0">
+              <Tag className="w-5 h-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-black text-foreground leading-tight">
+                {bobinasRecemCriadas.length} bobina(s) cadastrada(s)
+              </p>
+              <p className="text-[11px] font-semibold text-muted-foreground truncate">
+                {bobinasRecemCriadas.map((b) => b.codigo || "—").join(", ")}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBobinasRecemCriadas([])}
+              title="Dispensar"
+              className="text-muted-foreground hover:text-foreground shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <Button
+            onClick={() => setEtiquetasLoteOpen(true)}
+            className="w-full mt-3 gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+          >
+            <Printer className="w-4 h-4" /> Imprimir etiquetas
+          </Button>
+        </div>
+      )}
+
+      <ImprimirEtiquetasLoteBobinas
+        open={etiquetasLoteOpen}
+        onOpenChange={setEtiquetasLoteOpen}
+        bobinas={bobinasRecemCriadas}
+      />
+
+      <SelecionarBobinasEtiquetasDialog
+        open={selecionarEtiquetasOpen}
+        onOpenChange={setSelecionarEtiquetasOpen}
+        bobinas={ativas}
+        onConfirm={(escolhidas) => {
+          setBobinasParaEtiqueta(escolhidas);
+          setEtiquetaSelecaoPrintOpen(true);
+        }}
+      />
+
+      <ImprimirEtiquetasLoteBobinas
+        open={etiquetaSelecaoPrintOpen}
+        onOpenChange={(v) => {
+          setEtiquetaSelecaoPrintOpen(v);
+          if (!v) setBobinasParaEtiqueta([]);
+        }}
+        bobinas={bobinasParaEtiqueta}
+      />
 
       <BobinaFormDialogCD
         open={dialogOpen}
