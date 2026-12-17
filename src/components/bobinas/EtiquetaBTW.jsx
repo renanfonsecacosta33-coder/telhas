@@ -31,7 +31,7 @@ import EtiquetaBobinaPdfPreview from "@/components/bobinas/EtiquetaBobinaPdfPrev
 export default function EtiquetaBTW({ bobina, onClose }) {
   const [tamanho, setTamanho] = useState(lerTamanhoEtiquetaPdf);
   const bobinasPdf = useMemo(() => bobina ? [bobina] : [], [bobina]);
-  const { pdfUrl, pdfErro, baixarPdf, abrirPdf } = useEtiquetasBobinasPdf(bobinasPdf, tamanho);
+  const { pdfUrl, pdfErro, baixarPdf, imprimirPdf } = useEtiquetasBobinasPdf(bobinasPdf, tamanho);
   const [copiedZpl, setCopiedZpl] = useState(false);
   const [showGuiaElgin, setShowGuiaElgin] = useState(false);
   const [showDiagnostico, setShowDiagnostico] = useState(false);
@@ -161,11 +161,11 @@ export default function EtiquetaBTW({ bobina, onClose }) {
   };
 
   const handlePrint = () => {
-    if (!abrirPdf()) {
-      toast.error("O navegador bloqueou a nova aba. Use Baixar PDF e abra o arquivo para imprimir.");
+    if (!imprimirPdf()) {
+      toast.error("A etiqueta ainda está sendo gerada. Aguarde um instante e tente novamente.");
       return;
     }
-    toast.info("PDF aberto. Selecione o papel da etiqueta e tamanho real (100%) ao imprimir.");
+    toast.info("Janela de impressão aberta. Confirme o papel da etiqueta e tamanho real (100%).");
   };
 
   return createPortal(
@@ -386,7 +386,7 @@ export default function EtiquetaBTW({ bobina, onClose }) {
               className="gap-2 bg-primary text-primary-foreground font-bold hover:opacity-90 shadow-md"
             >
               <Printer className="w-4 h-4" />
-              Abrir PDF para imprimir
+              Imprimir agora
             </Button>
           </div>
         </div>

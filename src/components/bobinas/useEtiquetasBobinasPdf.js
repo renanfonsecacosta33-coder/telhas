@@ -38,5 +38,26 @@ export default function useEtiquetasBobinasPdf(bobinas, tamanho, ativo = true) {
     janela.opener = null;
     return true;
   };
-  return { pdfUrl, pdfErro, baixarPdf, abrirPdf };
+  // Abre direto a janela de impressão, sem passar pela tela do PDF
+  const imprimirPdf = () => {
+    if (!pdfUrl) return false;
+    document.getElementById("ajl-pdf-print-frame")?.remove();
+    const iframe = document.createElement("iframe");
+    iframe.id = "ajl-pdf-print-frame";
+    iframe.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none";
+    iframe.src = pdfUrl;
+    iframe.onload = () => {
+      setTimeout(() => {
+        try {
+          iframe.contentWindow.focus();
+          iframe.contentWindow.print();
+        } catch {
+          abrirPdf();
+        }
+      }, 250);
+    };
+    document.body.appendChild(iframe);
+    return true;
+  };
+  return { pdfUrl, pdfErro, baixarPdf, abrirPdf, imprimirPdf };
 }

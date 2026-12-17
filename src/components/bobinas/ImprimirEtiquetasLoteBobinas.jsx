@@ -11,7 +11,7 @@ import EtiquetaBobinaPdfPreview from "@/components/bobinas/EtiquetaBobinaPdfPrev
 /** Imprime, de uma vez, as etiquetas das bobinas recém-cadastradas no tamanho exato do rolo da Elgin */
 export default function ImprimirEtiquetasLoteBobinas({ open, onOpenChange, bobinas = [] }) {
   const [tamanho, setTamanho] = useState(lerTamanhoEtiquetaPdf);
-  const { pdfUrl, pdfErro, baixarPdf, abrirPdf } = useEtiquetasBobinasPdf(bobinas, tamanho, open);
+  const { pdfUrl, pdfErro, baixarPdf, imprimirPdf } = useEtiquetasBobinasPdf(bobinas, tamanho, open);
 
   const mudarTamanho = (novo) => {
     setTamanho(novo);
@@ -19,11 +19,11 @@ export default function ImprimirEtiquetasLoteBobinas({ open, onOpenChange, bobin
   };
 
   const imprimir = () => {
-    if (!abrirPdf()) {
-      toast.error("O navegador bloqueou a nova aba. Use Baixar PDF e abra o arquivo para imprimir.");
+    if (!imprimirPdf()) {
+      toast.error("As etiquetas ainda estão sendo geradas. Aguarde um instante e tente novamente.");
       return;
     }
-    toast.info("PDF aberto. Imprima em tamanho real (100%), com uma página por folha.");
+    toast.info("Janela de impressão aberta. Imprima em tamanho real (100%), uma página por folha.");
   };
 
   return (
@@ -75,7 +75,7 @@ export default function ImprimirEtiquetasLoteBobinas({ open, onOpenChange, bobin
             disabled={!pdfUrl}
             className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
           >
-            <Printer className="w-4 h-4" /> Abrir PDF para imprimir
+            <Printer className="w-4 h-4" /> Imprimir agora
           </Button>
         </div>
       </DialogContent>
