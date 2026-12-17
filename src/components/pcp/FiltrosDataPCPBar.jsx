@@ -37,6 +37,7 @@ export default function FiltrosDataPCPBar({
     naoDistribuidos: 0
   },
   labelNaoDistribuidos = "Não Distribuídos",
+  mostrarNaoDistribuidos = true,
   opcoesDataCampo = null,
   viewMode = "cards", // "cards" | "tabela" | "kanban"
   onViewModeChange,
@@ -282,7 +283,7 @@ export default function FiltrosDataPCPBar({
             </Button>
           )}
 
-          {contadores.naoDistribuidos > 0 && (
+          {mostrarNaoDistribuidos && contadores.naoDistribuidos > 0 && (
             <Button
               size="sm"
               variant={filtroUrgencia === "nao_distribuidos" ? "default" : "outline"}

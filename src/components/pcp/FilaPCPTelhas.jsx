@@ -74,6 +74,8 @@ export default function FilaPCPTelhas({ onNovaOrdem }) {
   const [autoRoteamentoAtivo, setAutoRoteamentoAtivo] = useState(() => isAutoRoteamentoTelhasAtivo());
   const [processandoAutoRoteamento, setProcessandoAutoRoteamento] = useState(false);
   const [limpandoDuplicadasPCP, setLimpandoDuplicadasPCP] = useState(false);
+  // Visão da fila: apenas distribuídos (padrão), apenas não distribuídos ou ambos
+  const [visaoFila, setVisaoFila] = useState("distribuidos");
 
 
 
@@ -429,9 +431,19 @@ export default function FilaPCPTelhas({ onNovaOrdem }) {
     setDataFim("");
   };
 
+  // Base da lista conforme a visão escolhida (distribuídos / não distribuídos / ambos)
+  const baseVisao = useMemo(() => {
+    if (visaoFila === "nao_distribuidos") return naoDistribuidos;
+    if (visaoFila === "todos") {
+      const idsBase = new Set(filaBase.map(p => p.id));
+      return [...filaBase, ...naoDistribuidos.filter(p => !idsBase.has(p.id))];
+    }
+    return filaBase;
+  }, [visaoFila, filaBase, naoDistribuidos]);
+
   // 2. Aplicação de busca, filtros de urgência e filtro de período de datas
   const filaFiltrada = useMemo(() => {
-    let lista = filtroUrgencia === "nao_distribuidos" ? [...naoDistribuidos] : [...filaBase];
+    let lista = filtroUrgencia === "nao_distribuidos" ? [...naoDistribuidos] : [...baseVisao];
 
     // Busca textual inteligente e sem falsos positivos de IDs internos
     if (termoBusca.trim()) {
@@ -519,7 +531,7 @@ export default function FilaPCPTelhas({ onNovaOrdem }) {
 
     // 3. Ordenação inteligente
     return ordenarPedidosPCP(lista, ordenacao);
-  }, [filaBase, naoDistribuidos, termoBusca, filtroUrgencia, ordenacao, filtroDataCampo, dataInicio, dataFim]);
+  }, [baseVisao, naoDistribuidos, termoBusca, filtroUrgencia, ordenacao, filtroDataCampo, dataInicio, dataFim]);
 
   // Itens elegíveis para envio em lote (itens pendentes / não concluídos da fila atual)
   const todosItensPendentes = useMemo(() => {
@@ -1069,10 +1081,49 @@ export default function FilaPCPTelhas({ onNovaOrdem }) {
           </div>
         </div>
 
+        {/* ══════════════ ALTERNADOR DE VISÃO: DISTRIBUÍDOS / NÃO DISTRIBUÍDOS / AMBOS ══════════════ */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="inline-flex items-center gap-0.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5 shadow-2xs">
+            {[
+              { id: "distribuidos", label: "Distribuídos", qtd: contadores.total, Icon: Factory, titulo: "Somente pedidos já distribuídos para as máquinas" },
+              { id: "nao_distribuidos", label: "Não distribuídos", qtd: contadores.naoDistribuidos, Icon: Inbox, titulo: "Somente pedidos que ainda faltam distribuir para as máquinas" },
+              { id: "todos", label: "Ambos", qtd: contadores.total + contadores.naoDistribuidos, Icon: Layers, titulo: "Pedidos distribuídos e não distribuídos juntos" },
+            ].map(({ id, label, qtd, Icon, titulo }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setVisaoFila(id)}
+                title={titulo}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  visaoFila === id
+                    ? id === "nao_distribuidos"
+                      ? "bg-sky-600 text-white shadow-xs"
+                      : "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 shadow-xs"
+                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{label}</span>
+                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-black ${visaoFila === id ? "bg-white/25" : "bg-slate-100 dark:bg-slate-800"}`}>
+                  {qtd}
+                </span>
+              </button>
+            ))}
+          </div>
+          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            {visaoFila === "distribuidos"
+              ? "Mostrando apenas pedidos já distribuídos para as máquinas"
+              : visaoFila === "nao_distribuidos"
+              ? "Mostrando pedidos que ainda faltam distribuir para as máquinas"
+              : "Mostrando pedidos distribuídos e não distribuídos"}
+          </span>
+        </div>
+
         <FiltrosDataPCPBar
           termoBusca={termoBusca}
           onBuscaChange={setTermoBusca}
           placeholderBusca="Buscar pedido, OF, cliente, vendedor, telha..."
+          mostrarNaoDistribuidos={false}
           filtroDataCampo={filtroDataCampo}
           onDataCampoChange={setFiltroDataCampo}
           filtroDataPreset={filtroDataPreset}
@@ -1179,6 +1230,10 @@ export default function FilaPCPTelhas({ onNovaOrdem }) {
           <p className="text-xs text-slate-400 mt-1 max-w-sm">
             {filtroUrgencia !== "todos" || dataInicio || dataFim || termoBusca
               ? "Experimente limpar os filtros ou alterar o intervalo de datas."
+              : visaoFila === "nao_distribuidos"
+              ? "Não há pedidos de telhas aguardando distribuição neste momento."
+              : visaoFila === "todos"
+              ? "Não há pedidos de telhas na fila neste momento."
               : "Não há ordens distribuídas aguardando produção neste momento."}
           </p>
         </div>
