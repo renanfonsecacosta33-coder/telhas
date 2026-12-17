@@ -757,7 +757,13 @@ export async function executarBaixaMaquinaCD(
   let kgTotalBaixado = 0;
 
   // 1. Baixa de ChapaCD (Chaparia)
-  if (ordem.chapa_origem === "chaparia" && ordem.chapa_cd_id && parseNumeroBr(ordem.quantidade) > 0) {
+  // A chapa só é consumida na PRIMEIRA etapa do roteiro. As etapas seguintes
+  // (dobra/perfilagem criadas a partir do corte) herdam a mesma chapa_cd_id e
+  // NÃO podem descontar a chapa uma segunda vez.
+  const chapaJaConsumidaAntes =
+    Boolean(ordem.ordem_corte_id) || parseNumeroBr(ordem.indice_etapa_atual) > 0;
+
+  if (!chapaJaConsumidaAntes && ordem.chapa_origem === "chaparia" && ordem.chapa_cd_id && parseNumeroBr(ordem.quantidade) > 0) {
     const chapa = await base44.asServiceRole.entities.ChapaCD.get(ordem.chapa_cd_id).catch(() => null);
     if (chapa?.id) {
       const qtdAntes = parseNumeroBr(chapa.quantidade_disponivel);
