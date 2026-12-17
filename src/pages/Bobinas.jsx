@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "sonner";
 import BobinaFormDialog from "@/components/bobinas/BobinaFormDialog";
 import ImprimirEtiquetasLoteBobinas from "@/components/bobinas/ImprimirEtiquetasLoteBobinas";
+import SelecionarBobinasEtiquetasDialog from "@/components/bobinas/SelecionarBobinasEtiquetasDialog";
 import DeleteConfirmDialog from "@/components/stock/DeleteConfirmDialog";
 import BobinaCard, { getAlertaNivel } from "@/components/bobinas/BobinaCardShared";
 import PainelSolicitacoesReserva from "@/components/vendedor/PainelSolicitacoesReserva";
@@ -76,6 +77,9 @@ export default function Bobinas() {
   const [editItem, setEditItem] = useState(null);
   const [bobinasRecemCriadas, setBobinasRecemCriadas] = useState([]);
   const [etiquetasLoteOpen, setEtiquetasLoteOpen] = useState(false);
+  const [selecionarEtiquetasOpen, setSelecionarEtiquetasOpen] = useState(false);
+  const [bobinasParaEtiqueta, setBobinasParaEtiqueta] = useState([]);
+  const [etiquetaSelecaoPrintOpen, setEtiquetaSelecaoPrintOpen] = useState(false);
   const [deleteItem, setDeleteItem] = useState(null);
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState("all");
@@ -517,6 +521,15 @@ export default function Bobinas() {
             <Download className="w-4 h-4" />
             Exportar Planilha (Odoo)
           </Button>
+          <Button
+            variant="outline"
+            onClick={() => setSelecionarEtiquetasOpen(true)}
+            className="gap-2 border-teal-500/40 text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/30"
+            title="Escolher bobinas e imprimir todas as etiquetas de uma só vez"
+          >
+            <Printer className="w-4 h-4" />
+            Imprimir Etiquetas
+          </Button>
           <Button onClick={() => { setEditItem(null); setDialogOpen(true); }} className="gap-2">
             <Plus className="w-4 h-4" /> Nova Bobina
           </Button>
@@ -875,6 +888,25 @@ export default function Bobinas() {
         open={etiquetasLoteOpen}
         onOpenChange={setEtiquetasLoteOpen}
         bobinas={bobinasRecemCriadas}
+      />
+
+      <SelecionarBobinasEtiquetasDialog
+        open={selecionarEtiquetasOpen}
+        onOpenChange={setSelecionarEtiquetasOpen}
+        bobinas={ativas}
+        onConfirm={(escolhidas) => {
+          setBobinasParaEtiqueta(escolhidas);
+          setEtiquetaSelecaoPrintOpen(true);
+        }}
+      />
+
+      <ImprimirEtiquetasLoteBobinas
+        open={etiquetaSelecaoPrintOpen}
+        onOpenChange={(v) => {
+          setEtiquetaSelecaoPrintOpen(v);
+          if (!v) setBobinasParaEtiqueta([]);
+        }}
+        bobinas={bobinasParaEtiqueta}
       />
 
       <BobinaFormDialog
