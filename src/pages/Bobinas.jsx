@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Plus, Search, AlertTriangle, Package, Weight, Archive, X, Layers, Calendar, Download, History, Building2, Globe, BookOpen, ChevronDown, RefreshCw, Loader2, DollarSign, ClipboardCheck, Printer, Tag } from "lucide-react";
+import { Plus, Search, AlertTriangle, Package, Weight, Archive, X, Calendar, Download, History, Building2, Globe, BookOpen, ChevronDown, RefreshCw, Loader2, DollarSign, ClipboardCheck, Printer, Tag } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -19,7 +19,6 @@ import DeleteConfirmDialog from "@/components/stock/DeleteConfirmDialog";
 import BobinaCard, { getAlertaNivel } from "@/components/bobinas/BobinaCardShared";
 import PainelSolicitacoesReserva from "@/components/vendedor/PainelSolicitacoesReserva";
 import PainelTransferencias from "@/components/bobinas/PainelTransferencias";
-import PreBaixaDetalhesDialog from "@/components/bobinas/PreBaixaDetalhesDialog";
 import GuiaOperacionalModal from "@/components/pops/GuiaOperacionalModal";
 import { useFilial } from "@/contexts/FilialContext";
 import { usePreBaixaBobinas } from "@/hooks/usePreBaixaBobinas";
@@ -82,8 +81,6 @@ export default function Bobinas() {
   const [filterStatus, setFilterStatus] = useState("all");
   const [filterAlerta, setFilterAlerta] = useState(false);
   const [showArquivadas, setShowArquivadas] = useState(false);
-  const [filterPreBaixa, setFilterPreBaixa] = useState(false);
-  const [bobinaOpsModal, setBobinaOpsModal] = useState(null);
   const [auditoriaBaixasOpen, setAuditoriaBaixasOpen] = useState(false);
   const [popModalOpen, setPopModalOpen] = useState(false);
   const [popModalKey, setPopModalKey] = useState("BOBINA_COLOCAR");
@@ -206,7 +203,7 @@ export default function Bobinas() {
   }, [bobinasTelhasGerais, filialAtiva, verTodasFiliais]);
 
   const filiaisHook = (verTodasFiliais || filialAtiva === "todas") ? null : [filialAtiva];
-  const { preBaixaMap, preBaixaMetrosMap, preBaixaOpsMap, statusMap, totalPreBaixaKg, totalPreBaixaMetros } = usePreBaixaBobinas("telhas", filiaisHook);
+  const { statusMap } = usePreBaixaBobinas("telhas", filiaisHook);
 
   const deleteMutation = useMutation({
     mutationFn: async (id) => {
@@ -251,7 +248,6 @@ export default function Bobinas() {
   const totalPeso = ativas.reduce((s, b) => s + (b.peso_kg || 0), 0);
   const emAlerta = ativas.filter(b => getAlertaNivel(b) !== null);
   const reservadas = ativas.filter(b => b.reservada);
-  const bobinasComPreBaixa = ativas.filter(b => (preBaixaMap[b.id] || 0) > 0);
   const statusList = [...new Set(ativas.map(b => b.status).filter(Boolean))].sort();
 
   const base = showArquivadas ? arquivadas : ativas;
@@ -261,11 +257,10 @@ export default function Bobinas() {
       matchBobinaBuscaData(b, q, showArquivadas);
     const matchStatus = filterStatus === "all" || b.status === filterStatus;
     const matchAlerta = !filterAlerta || getAlertaNivel(b) !== null;
-    const matchPreBaixa = !filterPreBaixa || (preBaixaMap[b.id] || 0) > 0;
     const matchQualidade = filtroQualidade === "todos" || b.qualidade === filtroQualidade;
     const matchFornecedor = !filtroFornecedor || (b.fornecedor || "").toLowerCase().includes(filtroFornecedor.toLowerCase());
     const matchData = !filtroData || matchBobinaFiltroDataExata(b, filtroData, showArquivadas);
-    return matchSearch && matchStatus && matchAlerta && matchPreBaixa && matchQualidade && matchFornecedor && matchData;
+    return matchSearch && matchStatus && matchAlerta && matchQualidade && matchFornecedor && matchData;
   });
 
   const getCustoBobina = (b) => {
@@ -392,12 +387,11 @@ export default function Bobinas() {
     return 0;
   });
 
-  const temFiltrosExtras = filtroQualidade !== "todos" || !!filtroFornecedor || !!filtroData || filterPreBaixa;
+  const temFiltrosExtras = filtroQualidade !== "todos" || !!filtroFornecedor || !!filtroData;
   const limparFiltros = () => {
     setSearch("");
     setFilterStatus("all");
     setFilterAlerta(false);
-    setFilterPreBaixa(false);
     setFiltroQualidade("todos");
     setFiltroFornecedor("");
     setFiltroData("");
@@ -545,13 +539,7 @@ export default function Bobinas() {
           <p className="text-sm font-semibold text-muted-foreground mt-1">{totalPeso.toLocaleString("pt-BR")} kg</p>
         </div>
 
-        <div
-          onClick={() => setFilterPreBaixa(!filterPreBaixa)}
-          className={`border rounded-xl p-4 text-center cursor-pointer transition-all hover:shadow-md ${
-            filterPreBaixa ? "bg-blue-50 border-blue-400 ring-2 ring-blue-300" : "bg-white dark:bg-card border-border"
-          }`}
-          title="Clique para filtrar apenas bobinas com pré-baixa"
-        >
+        <div className="bg-white dark:bg-card border border-border rounded-xl p-4 text-center">
           <Weight className="w-5 h-5 text-green-500 mx-auto mb-1" />
           {(isLoading || isFetching) && ativas.length === 0 ? (
             <div className="flex items-center justify-center gap-1.5 py-1">
@@ -562,14 +550,6 @@ export default function Bobinas() {
             <p className="text-2xl font-bold">{totalPeso.toLocaleString("pt-BR")}</p>
           )}
           <p className="text-xs text-muted-foreground">kg em estoque</p>
-          <div className="mt-1.5 pt-1.5 border-t border-slate-100 dark:border-slate-800 flex flex-col items-center gap-0.5">
-            <span className="text-xs text-blue-700 dark:text-blue-400 font-bold flex items-center gap-1">
-              🔄 Pré-baixa: {totalPreBaixaKg.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} kg
-            </span>
-            <span className="text-[11px] text-blue-600 dark:text-blue-300 font-semibold">
-              ≈ {totalPreBaixaMetros > 0 ? totalPreBaixaMetros.toLocaleString("pt-BR", { maximumFractionDigits: 0 }) : Math.round(totalPreBaixaKg / 3.7)}m de telhas
-            </span>
-          </div>
         </div>
 
         {/* Card: Valor Total em Estoque (R$) */}
@@ -649,19 +629,6 @@ export default function Bobinas() {
                   Alertas ({emAlerta.length})
                 </Button>
               )}
-              <Button
-                variant={filterPreBaixa ? "default" : "outline"}
-                size="sm"
-                onClick={() => setFilterPreBaixa(!filterPreBaixa)}
-                className={`gap-1 h-8 text-xs font-semibold ${
-                  filterPreBaixa
-                    ? "bg-blue-600 text-white hover:bg-blue-700"
-                    : "border-blue-300 text-blue-700 hover:bg-blue-50"
-                }`}
-              >
-                <Layers className="w-3 h-3" />
-                Com Pré-baixa ({bobinasComPreBaixa.length})
-              </Button>
               <Button
                 variant={verTodasFiliais ? "default" : "outline"}
                 size="sm"
@@ -820,7 +787,7 @@ export default function Bobinas() {
             >
               <Plus className="w-3.5 h-3.5" /> Adicionar Bobina
             </Button>
-            {(search || filterStatus !== "all" || filterAlerta || filterPreBaixa || filtroQualidade !== "todos" || filtroFornecedor || filtroData) && (
+            {(search || filterStatus !== "all" || filterAlerta || filtroQualidade !== "todos" || filtroFornecedor || filtroData) && (
               <Button variant="ghost" size="sm" onClick={limparFiltros} className="text-xs h-9">
                 Limpar Filtros
               </Button>
@@ -831,11 +798,7 @@ export default function Bobinas() {
         <BobinaTabelaView
           bobinas={sorted}
           statusColors={statusColors}
-          preBaixaMap={preBaixaMap}
-          preBaixaMetrosMap={preBaixaMetrosMap}
-          preBaixaOpsMap={preBaixaOpsMap}
           statusMap={statusMap}
-          onVerOps={(b) => setBobinaOpsModal(b)}
           podeGerenciar={podeGerenciarEstoque}
           onEdit={handleEditarBobina}
           onDelete={handleExcluirBobina}
@@ -845,10 +808,6 @@ export default function Bobinas() {
         <BobinaKanbanView
           bobinas={sorted}
           statusColors={statusColors}
-          preBaixaMap={preBaixaMap}
-          preBaixaMetrosMap={preBaixaMetrosMap}
-          preBaixaOpsMap={preBaixaOpsMap}
-          onVerOps={(b) => setBobinaOpsModal(b)}
           podeGerenciar={podeGerenciarEstoque}
           onEdit={handleEditarBobina}
         />
@@ -859,10 +818,6 @@ export default function Bobinas() {
               key={bobina.id}
               bobina={bobina}
               statusColors={statusColors}
-              preBaixaKg={preBaixaMap[bobina.id] || 0}
-              preBaixaMetros={preBaixaMetrosMap[bobina.id] || 0}
-              preBaixaOps={preBaixaOpsMap[bobina.id] || []}
-              onVerOps={(b) => setBobinaOpsModal(b)}
               statusInfo={statusMap[bobina.id]}
               podeGerenciar={podeGerenciarEstoque}
               onEdit={handleEditarBobina}
@@ -882,15 +837,6 @@ export default function Bobinas() {
       <div className="mt-6">
         <PainelTransferencias setor="telhas" />
       </div>
-
-      <PreBaixaDetalhesDialog
-        open={!!bobinaOpsModal}
-        onClose={() => setBobinaOpsModal(null)}
-        bobina={bobinaOpsModal}
-        preBaixaKg={bobinaOpsModal ? (preBaixaMap[bobinaOpsModal.id] || 0) : 0}
-        preBaixaMetros={bobinaOpsModal ? (preBaixaMetrosMap[bobinaOpsModal.id] || 0) : 0}
-        ops={bobinaOpsModal ? (preBaixaOpsMap[bobinaOpsModal.id] || []) : []}
-      />
 
       {/* Aviso com atalho para imprimir as etiquetas das bobinas recém-cadastradas */}
       {bobinasRecemCriadas.length > 0 && !etiquetasLoteOpen && (

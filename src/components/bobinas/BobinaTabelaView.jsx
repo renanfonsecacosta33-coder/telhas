@@ -189,7 +189,6 @@ export default function BobinaTabelaView({
               )}
               <th className="py-2.5 px-3 text-right">Peso Atual (Líq.)</th>
               <th className="py-2.5 px-3 text-right">Metros Est.</th>
-              <th className="py-2.5 px-3 text-right">Pré-Baixa / OPs</th>
               <th className="py-2.5 px-3 text-center">Status</th>
               <th className="py-2.5 px-3 text-center">Filial / Local</th>
               <th className="py-2.5 px-3 text-right">Ações</th>
@@ -338,22 +337,6 @@ export default function BobinaTabelaView({
                     {metrosEst > 0 ? `${metrosEst.toLocaleString("pt-BR")} m` : "—"}
                   </td>
 
-                  {/* 9. Pré-Baixa / OPs */}
-                  <td className="py-2.5 px-3 text-right font-mono">
-                    {preKg > 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => onVerOps?.(b)}
-                        className="text-amber-600 dark:text-amber-400 font-bold hover:underline inline-flex items-center gap-1"
-                        title={`Clique para ver ${preOps.length} OP(s) vinculadas`}
-                      >
-                        <Clock className="w-3 h-3" />
-                        {preKg.toLocaleString("pt-BR")} kg ({preM}m)
-                      </button>
-                    ) : (
-                      <span className="text-muted-foreground/40">—</span>
-                    )}
-                  </td>
 
                   {/* 10. Status */}
                   <td className="py-2.5 px-3 text-center">
@@ -494,10 +477,6 @@ export default function BobinaTabelaView({
 
               <td className="py-3 px-3 text-right font-mono text-muted-foreground">
                 {totais.metrosTotal.toLocaleString("pt-BR")} m
-              </td>
-
-              <td className="py-3 px-3 text-right font-mono text-amber-600 dark:text-amber-400">
-                {totais.preBaixaTotalKg > 0 ? `${totais.preBaixaTotalKg.toLocaleString("pt-BR")} kg` : "—"}
               </td>
 
               <td className="py-3 px-3 text-center" colSpan={3}>

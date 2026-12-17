@@ -42,14 +42,14 @@ const COLUNAS_KANBAN = [
   },
   {
     id: "reservada",
-    titulo: "🔒 Reservada / Pré-baixa",
+    titulo: "🔒 Reservada",
     corBadge: "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border-amber-300",
     headerBg: "bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-200",
     icon: Lock,
     filtro: (b, preKg) => {
       const st = (b.status || "").toLowerCase();
       const arq = Boolean(b.arquivada);
-      return !arq && (st === "reservada" || preKg > 0);
+      return !arq && (st === "reservada" || Boolean(b.reservada) || preKg > 0);
     },
   },
   {
@@ -87,7 +87,7 @@ export default function BobinaKanbanView({
           const arq = Boolean(b.arquivada);
           const peso = Number(b.peso_kg) || 0;
           if (arq || peso <= 0 || st === "finalizada") return false;
-          return st === "reservada" || preKg > 0;
+          return st === "reservada" || Boolean(b.reservada) || preKg > 0;
         }
         return col.filtro(b, preKg);
       });

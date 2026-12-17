@@ -138,7 +138,7 @@ export default function BobinasCD() {
   }, [todasBobinasRawCD, filialAtiva]);
 
   const filiaisHook = filialAtiva === "todas" ? null : [filialAtiva];
-  const { preBaixaMap, statusMap, totalPreBaixaKg } = usePreBaixaBobinas("corte_dobra", filiaisHook);
+  const { statusMap } = usePreBaixaBobinas("corte_dobra", filiaisHook);
 
   // Calcula o PRÓXIMO número disponível com base em TODOS os códigos da lista já carregada
   // (incluindo arquivados) — sem consulta extra ao servidor
@@ -551,7 +551,6 @@ export default function BobinasCD() {
             <p className="text-2xl font-bold">{totalPeso.toLocaleString("pt-BR")}</p>
           )}
           <p className="text-xs text-muted-foreground">kg disponíveis</p>
-          <p className="text-xs text-blue-600 dark:text-blue-400 font-medium mt-0.5">Pré-baixa: {totalPreBaixaKg.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} kg</p>
         </div>
         <div className={`border rounded-xl p-4 text-center ${emAlerta.length > 0 ? "bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800" : "bg-card border-border"}`}>
           <AlertTriangle className={`w-5 h-5 mx-auto mb-1 ${emAlerta.length > 0 ? "text-red-500" : "text-gray-400"}`} />
@@ -709,7 +708,6 @@ export default function BobinasCD() {
             <BobinaCard
               key={bobina.id}
               bobina={bobina}
-              preBaixaKg={preBaixaMap[bobina.id] || 0}
               statusInfo={statusMap[bobina.id]}
               onEdit={(b) => { setEditItem(b); setDialogOpen(true); }}
               onDelete={(b) => setDeleteItem(b)}

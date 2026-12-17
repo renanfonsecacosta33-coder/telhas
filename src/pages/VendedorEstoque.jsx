@@ -195,7 +195,7 @@ function EstoqueView({ setor, vendedorNome, onLogout, onVoltar }) {
   const bobinasFiltradas = bobinas.filter(b => activeFiliais.includes(b.unidade || "Matriz AJL"));
 
   // Pré-baixa e status das bobinas via hook compartilhado
-  const { preBaixaMap, statusMap } = usePreBaixaBobinas(setor);
+  const { statusMap } = usePreBaixaBobinas(setor);
 
   const statusLabel = (st, bobina) => {
     if (st) {
@@ -216,22 +216,21 @@ function EstoqueView({ setor, vendedorNome, onLogout, onVoltar }) {
     return { label: "Aberta", cls: "bg-orange-100 text-orange-800 border border-orange-200 font-bold" };
   };
 
-  // Pré-baixa (pedidos ativos) + reserva manual (parcial ou inteira)
-  const getPreBaixaKg = (b) => preBaixaMap[b.id] || 0;
+  // Reserva manual (parcial ou inteira). A pré-baixa foi desativada: o estoque
+  // só é descontado na baixa real, quando o operador finaliza a OP.
   const getPesoReservadoManual = (b) => {
     const peso = b.peso_kg || 0;
     if (!b.reservada) return 0;
     return b.reserva_tipo === "parcial" ? (b.reserva_kg || 0) : peso;
   };
-  const getPesoReservadoBobina = (b) => getPesoReservadoManual(b) + getPreBaixaKg(b);
+  const getPesoReservadoBobina = (b) => getPesoReservadoManual(b);
   const getPesoDisponivel = (b) => (b.peso_kg || 0) - getPesoReservadoBobina(b);
   const disponiveis = bobinasFiltradas.filter(b => getPesoDisponivel(b) > 0);
 
   // Totais de KG
   const totalKg = bobinasFiltradas.reduce((s, b) => s + (b.peso_kg || 0), 0);
-  const totalPreBaixaKg = bobinasFiltradas.reduce((s, b) => s + getPreBaixaKg(b), 0);
   const totalReservadoManualKg = bobinasFiltradas.reduce((s, b) => s + getPesoReservadoManual(b), 0);
-  const totalDisponivelKg = totalKg - totalReservadoManualKg - totalPreBaixaKg;
+  const totalDisponivelKg = totalKg - totalReservadoManualKg;
   const fmtKg = (v) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
 
   // Qualidades únicas para filtros (das bobinas filtradas)
@@ -330,11 +329,6 @@ function EstoqueView({ setor, vendedorNome, onLogout, onVoltar }) {
             </div>
             <div className="w-px h-6 bg-border" />
             <div className="flex items-center gap-1.5">
-              <span className="text-[10px] font-semibold uppercase tracking-wide text-blue-600">KG Pré-baixa</span>
-              <span className="text-sm font-bold text-blue-700">{fmtKg(totalPreBaixaKg)} kg</span>
-            </div>
-            <div className="w-px h-6 bg-border" />
-            <div className="flex items-center gap-1.5">
               <span className="text-[10px] font-semibold uppercase tracking-wide text-amber-600">KG Reservado</span>
               <span className="text-sm font-bold text-amber-700">{fmtKg(totalReservadoManualKg)} kg</span>
             </div>
@@ -409,7 +403,6 @@ function EstoqueView({ setor, vendedorNome, onLogout, onVoltar }) {
                   <th className="text-right px-2 py-2 whitespace-nowrap">Peso (kg)</th>
                   <th className="text-right px-2 py-2 whitespace-nowrap">Peso Inicial</th>
                   <th className="text-right px-2 py-2 whitespace-nowrap bg-amber-50/60">Reservado</th>
-                  <th className="text-right px-2 py-2 whitespace-nowrap bg-blue-50/60">Pré-baixa</th>
                   <th className="text-right px-2 py-2 whitespace-nowrap bg-emerald-50/60">Disponível</th>
                   <th className="text-left px-2 py-2 whitespace-nowrap">Status</th>
                   <th className="text-center px-2 py-2 whitespace-nowrap">Cert.</th>
@@ -467,7 +460,6 @@ function EstoqueView({ setor, vendedorNome, onLogout, onVoltar }) {
                     <td className="px-2 py-2 text-right font-semibold whitespace-nowrap">{b.peso_kg ? `${b.peso_kg.toLocaleString("pt-BR")} kg` : "-"}</td>
                     <td className="px-2 py-2 text-right whitespace-nowrap text-muted-foreground">{b.peso_inicial ? `${b.peso_inicial.toLocaleString("pt-BR")} kg` : "-"}</td>
                     <td className="px-2 py-2 text-right whitespace-nowrap bg-amber-50/40 font-semibold text-amber-800">{getPesoReservadoManual(b) > 0 ? `${getPesoReservadoManual(b).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} kg` : "-"}</td>
-                    <td className="px-2 py-2 text-right whitespace-nowrap bg-blue-50/40 font-semibold text-blue-700">{getPreBaixaKg(b) > 0 ? `${getPreBaixaKg(b).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} kg` : "-"}</td>
                     <td className="px-2 py-2 text-right whitespace-nowrap bg-emerald-50/40 font-bold text-emerald-700">{getPesoDisponivel(b) > 0 ? `${getPesoDisponivel(b).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} kg` : "-"}</td>
                     <td className="px-2 py-2 whitespace-nowrap">
                       {b.reservada ? (
